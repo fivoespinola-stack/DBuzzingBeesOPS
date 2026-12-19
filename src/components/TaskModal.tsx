@@ -11,7 +11,6 @@ import {
   getNextClientNumber,
   findExistingClientNumber,
   isWeekend,
-  adjustDateStringToWeekday,
   getTaskDurationHours,
   getEstimatedCompletionHours,
   getRecurrenceCadenceSummary,
@@ -288,12 +287,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       newErrors.frequency = 'Please specify custom frequency.';
     }
 
-    // Weekend enforcement: Recurring client tasks cannot fall on Saturday or Sunday
-    const finalFreq = isCustomFrequency ? customFrequency.trim() : frequency;
-    if (date && isRecurringFrequency(finalFreq) && isWeekend(date)) {
-      newErrors.date = 'Recurring tasks cannot be scheduled on Saturday or Sunday. Weekends are reserved for special tasks only.';
-    }
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -472,7 +465,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-neutral-600 dark:text-neutral-300">
-                    Cadence: <strong className="text-neutral-900 dark:text-white">{getRecurrenceCadenceSummary(date || toLocalDateString(), isCustomFrequency ? customFrequency : frequency)}</strong>. Recurring bookings strictly preserve their assigned weekdays and skip Saturdays and Sundays (reserved for special tasks).
+                    Cadence: <strong className="text-neutral-900 dark:text-white">{getRecurrenceCadenceSummary(date || toLocalDateString(), isCustomFrequency ? customFrequency : frequency)}</strong>.
                   </p>
                   <label className="flex items-center gap-2 cursor-pointer font-semibold select-none pt-0.5 text-[11.5px] text-neutral-900 dark:text-white">
                     <input
@@ -481,7 +474,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                       onChange={(e) => setApplySixMonths(e.target.checked)}
                       className="h-4 w-4 rounded border-neutral-300 dark:border-neutral-600 text-[#FFB509] focus:ring-[#FFB509]"
                     />
-                    <span>Schedule recurring visits in the cleaning calendar for the next 3 months (Weekdays only)</span>
+                    <span>Schedule recurring visits in the cleaning calendar for the next 3 months</span>
                   </label>
                 </div>
               )}
@@ -694,44 +687,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </div>
               {errors.date && <p className="mt-1 text-xs text-red-500 font-medium">{errors.date}</p>}
 
-              {isWeekend(date) && isRecurringFrequency(isCustomFrequency ? customFrequency : frequency) && (
-                <div className="mt-2 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
-                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>Weekend Restricted for Recurring Schedule</span>
-                  </div>
-                  <p className="text-[11px] text-neutral-700 dark:text-neutral-300 leading-tight">
-                    Recurring client schedules cannot be set on Saturday or Sunday. Weekends are reserved for special tasks only or special client requests.
-                  </p>
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setDate(adjustDateStringToWeekday(date, false))}
-                      className="px-2 py-0.5 rounded bg-[#FFB509] text-neutral-950 font-bold text-[10px] hover:bg-[#EAA300] transition-colors cursor-pointer"
-                    >
-                      Shift to Weekday
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFrequency('one-off');
-                        setIsCustomFrequency(false);
-                      }}
-                      className="px-2 py-0.5 rounded bg-neutral-200 dark:bg-neutral-700 text-neutral-800 dark:text-neutral-200 font-semibold text-[10px] hover:bg-neutral-300 dark:hover:bg-neutral-600 transition-colors cursor-pointer"
-                    >
-                      Set to Special Task (One-off)
-                    </button>
-                  </div>
-                </div>
-              )}
-              {isWeekend(date) && !isRecurringFrequency(isCustomFrequency ? customFrequency : frequency) && (
+              {isWeekend(date) && (
                 <div className="mt-2 p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] space-y-0.5">
                   <span className="text-amber-800 dark:text-amber-300 font-bold flex items-center gap-1">
                     <Sparkles className="w-3 h-3 text-amber-500" />
-                    Special Weekend Task Authorized
+                    Weekend Schedule (Sat / Sun)
                   </span>
                   <p className="text-neutral-600 dark:text-neutral-400">
-                    Permitted for one-off / special client requests on Saturdays & Sundays.
+                    Both one-off and recurring tasks can be scheduled on Saturdays &amp; Sundays.
                   </p>
                 </div>
               )}

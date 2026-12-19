@@ -190,6 +190,8 @@ export const exportAllDataToExcel = (tasks: Task[], cleaners: Cleaner[], paySumm
   const cleanersData = cleaners.map(c => ({
     'Cleaner ID': c.id,
     'Name': c.name,
+    'Engagement Type': c.employmentType === 'contractor' ? 'Contractor' : c.employmentType === 'cash_on_hand' ? 'Cash on Hand' : '',
+    'ABN': c.employmentType === 'contractor' ? (c.abn || '') : '',
     'Phone': c.phone,
     'Email': c.email,
     'Hourly Rate ($/hr)': c.hourlyRate,
@@ -368,8 +370,13 @@ export const exportWeeklyPaySlipExcel = (paySummary: CleanerPaySummary, weekLabe
   const wsOverview = XLSX.utils.json_to_sheet(overview);
   XLSX.utils.book_append_sheet(wb, wsOverview, 'Pay Summary');
 
-  // Tasks breakdown
-  const tasksBreakdown = paySummary.tasks.map(t => {
+  // Tasks breakdown (sorted chronologically from old to new)
+  const sortedPaySlipTasks = [...paySummary.tasks].sort((a, b) => {
+    const dateCmp = (a.date || '').localeCompare(b.date || '');
+    if (dateCmp !== 0) return dateCmp;
+    return (a.startTime || '').localeCompare(b.startTime || '');
+  });
+  const tasksBreakdown = sortedPaySlipTasks.map(t => {
     const cleanerHours = getCleanerTaskHours(t);
     const earnings = cleanerHours * paySummary.hourlyRate;
     return {

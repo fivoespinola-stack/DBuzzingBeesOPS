@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   DollarSign, 
   ChevronLeft, 
@@ -19,7 +19,9 @@ import {
   RotateCcw,
   Sparkles,
   Filter,
-  Layers
+  Layers,
+  Edit3,
+  Check
 } from 'lucide-react';
 import { Task, Cleaner, CleanerPaySummary, CleanerWeeklyPaymentRecord } from '../types';
 import { 
@@ -32,6 +34,7 @@ import {
   toLocalDateString
 } from '../utils/formatters';
 import { exportWeeklyPaySlipExcel, exportFinancialPeriodExcel } from '../services/excelService';
+import { exportPaySlipPDF } from '../services/pdfService';
 import { loadCleanerWeeklyPayments, saveCleanerWeeklyPayments } from '../services/storage';
 import { BeeLogo } from './BeeLogo';
 
@@ -42,6 +45,7 @@ interface PayAndInvoiceViewProps {
   tasks: Task[];
   cleaners: Cleaner[];
   onExportAllPay: (summaries: CleanerPaySummary[], weekLabel: string) => void;
+  onSaveCleaner?: (cleaner: Cleaner) => void;
   userRole?: string;
   currentUserName?: string;
 }
@@ -60,6 +64,7 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
   tasks,
   cleaners,
   onExportAllPay,
+  onSaveCleaner,
   userRole = 'admin',
   currentUserName,
 }) => {
@@ -80,9 +85,14 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
   const [selectedMonths, setSelectedMonths] = useState<number[]>([new Date().getMonth()]);
   const [monthSelectionType, setMonthSelectionType] = useState<MonthSelectionType>('single');
 
-  // Modals
-  const [selectedSummaryForModal, setSelectedSummaryForModal] = useState<CleanerPaySummary | null>(null);
+  // Modals (store cleanerId so summary stays live if Special Task is edited)
+  const [selectedCleanerIdForModal, setSelectedCleanerIdForModal] = useState<string | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
+
+  // Direct inline editing for Weekly Special Task amount
+  const [editingSpecialCleanerId, setEditingSpecialCleanerId] = useState<string | null>(null);
+  const [specialTaskInput, setSpecialTaskInput] = useState<string>('');
+  const canEditSpecialTask = Boolean(onSaveCleaner) && userRole !== 'staff' && userRole !== 'cleaner';
 
   // Persistent cleaner wage paid tracking (keyed by cleanerId_weekStartDate)
   const [paidRecords, setPaidRecords] = useState<Record<string, CleanerWeeklyPaymentRecord>>(() => 
@@ -252,10 +262,10 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
         });
       });
 
-      // Special task allowance for active cleaners for this month (~4.33 weeks)
+      // Special task allowance for active cleaners for this month (~4.33 weeks) without integer rounding
       const specialTaskPay = cleaners
         .filter((c) => c.status === 'active')
-        .reduce((sum, c) => sum + Math.round(c.specialTaskPayPerWeek * 4.33), 0);
+        .reduce((sum, c) => sum + Number(((c.specialTaskPayPerWeek || 0) * 4.33).toFixed(2)), 0);
 
       const totalPay = cleanerWages + specialTaskPay;
       const margin = totalInvoiced - totalPay;
@@ -278,12 +288,19 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
     });
   }, [periodMode, selectedYear, selectedMonths, tasks, cleaners]);
 
+  // Active week key for persistent paid tracking & per-week special task overrides
+  const weekKey = weekDates[0] || 'week-current';
+
   // Compute Pay and Invoice Summary per Cleaner for the selected period
   const cleanerPaySummaries: CleanerPaySummary[] = useMemo(() => {
     return cleaners.map((cleaner) => {
-      const cleanerPeriodTasks = periodTasks.filter((t) =>
-        t.assignedCleanerIds.includes(cleaner.id)
-      );
+      const cleanerPeriodTasks = periodTasks
+        .filter((t) => t.assignedCleanerIds.includes(cleaner.id))
+        .sort((a, b) => {
+          const dateCmp = (a.date || '').localeCompare(b.date || '');
+          if (dateCmp !== 0) return dateCmp;
+          return (a.startTime || '').localeCompare(b.startTime || '');
+        });
 
       const completedTasks = cleanerPeriodTasks.filter((t) => t.completed);
 
@@ -293,10 +310,15 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
 
       const regularPay = cleaner.hourlyRate * completedHours;
 
-      // Special task pay for active cleaner across the period
-      const specialTaskPay = cleaner.status === 'active'
-        ? Math.round(cleaner.specialTaskPayPerWeek * weeksCountInPeriod)
-        : 0;
+      // Special task pay for cleaner across the period (preserve exact decimal precision)
+      const weeklyOverride = cleaner.weeklySpecialTaskOverrides?.[weekKey];
+      const specialTaskPay = periodMode === 'weekly'
+        ? (typeof weeklyOverride === 'number'
+            ? weeklyOverride
+            : (cleaner.status === 'active' ? (cleaner.specialTaskPayPerWeek || 0) : 0))
+        : (cleaner.status === 'active'
+            ? Number(((cleaner.specialTaskPayPerWeek || 0) * weeksCountInPeriod).toFixed(2))
+            : 0);
 
       const totalPay = regularPay + specialTaskPay;
 
@@ -313,6 +335,8 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
         cleanerId: cleaner.id,
         cleanerName: cleaner.name,
         hourlyRate: cleaner.hourlyRate,
+        employmentType: cleaner.employmentType,
+        abn: cleaner.employmentType === 'contractor' ? cleaner.abn : undefined,
         completedHours,
         scheduledHours,
         regularPay,
@@ -324,10 +348,56 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
         tasks: cleanerPeriodTasks,
       };
     });
-  }, [cleaners, periodTasks, weeksCountInPeriod]);
+  }, [cleaners, periodTasks, weeksCountInPeriod, periodMode, weekKey]);
 
-  // Active week key for persistent paid tracking in weekly mode
-  const weekKey = weekDates[0] || 'week-current';
+  const selectedSummaryForModal = useMemo(() => {
+    if (!selectedCleanerIdForModal) return null;
+    return cleanerPaySummaries.find((s) => s.cleanerId === selectedCleanerIdForModal) || null;
+  }, [cleanerPaySummaries, selectedCleanerIdForModal]);
+
+  useEffect(() => {
+    setEditingSpecialCleanerId(null);
+    setSpecialTaskInput('');
+  }, [weekKey, periodMode]);
+
+  const handleStartEditSpecialTask = (cleanerId: string, currentAmount: number) => {
+    if (!canEditSpecialTask) return;
+    setEditingSpecialCleanerId(cleanerId);
+    setSpecialTaskInput(String(currentAmount));
+  };
+
+  const handleCancelEditSpecialTask = () => {
+    setEditingSpecialCleanerId(null);
+    setSpecialTaskInput('');
+  };
+
+  const handleSaveSpecialTask = (cleanerId: string) => {
+    if (!onSaveCleaner) {
+      handleCancelEditSpecialTask();
+      return;
+    }
+    const targetCleaner = cleaners.find((c) => c.id === cleanerId);
+    if (!targetCleaner) {
+      handleCancelEditSpecialTask();
+      return;
+    }
+
+    const trimmed = specialTaskInput.trim();
+    const parsed = trimmed === '' || trimmed === '.' ? 0 : parseFloat(trimmed);
+    const amount = !isNaN(parsed) && parsed >= 0 ? parsed : 0;
+
+    const updatedCleaner: Cleaner = {
+      ...targetCleaner,
+      weeklySpecialTaskOverrides: {
+        ...(targetCleaner.weeklySpecialTaskOverrides || {}),
+        [weekKey]: amount,
+      },
+    };
+
+    onSaveCleaner(updatedCleaner);
+    setEditingSpecialCleanerId(null);
+    setSpecialTaskInput('');
+  };
 
   // Mark cleaner wage as paid with timestamp (weekly mode)
   const handleMarkAsPaid = (cleanerId: string) => {
@@ -374,6 +444,21 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
   const paidCleanersCount = cleanerPaySummaries.filter(
     (c) => paidRecords[`${c.cleanerId}_${weekKey}`]?.isPaid
   ).length;
+
+  // Exclude cleaners with zero payout or no assigned tasks from Cleaner Wage & Invoice Breakdown
+  const visibleCleanerPaySummaries = useMemo(() => {
+    return cleanerPaySummaries.filter((s) => s.taskCount > 0 && s.totalPay > 0);
+  }, [cleanerPaySummaries]);
+
+  const visiblePaidCleanersCount = visibleCleanerPaySummaries.filter(
+    (c) => paidRecords[`${c.cleanerId}_${weekKey}`]?.isPaid
+  ).length;
+  const visibleTotalHours = visibleCleanerPaySummaries.reduce((sum, s) => sum + s.completedHours, 0);
+  const visibleTotalRegularPay = visibleCleanerPaySummaries.reduce((sum, s) => sum + s.regularPay, 0);
+  const visibleTotalSpecialPay = visibleCleanerPaySummaries.reduce((sum, s) => sum + s.specialTaskPay, 0);
+  const visibleTotalPayout = visibleCleanerPaySummaries.reduce((sum, s) => sum + s.totalPay, 0);
+  const visibleTotalInvoiced = visibleCleanerPaySummaries.reduce((sum, s) => sum + s.totalInvoiced, 0);
+  const visibleTotalMargin = visibleTotalInvoiced - visibleTotalPayout;
 
   // Month Selection Helpers
   const toggleMonth = (mIdx: number) => {
@@ -435,12 +520,24 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
   };
 
   const handlePrintSlip = (summary: CleanerPaySummary) => {
-    setSelectedSummaryForModal(summary);
+    setSelectedCleanerIdForModal(summary.cleanerId);
     setPrintModalOpen(true);
   };
 
   const handleExportSlip = (summary: CleanerPaySummary) => {
     exportWeeklyPaySlipExcel(summary, periodLabel);
+  };
+
+  const handleExportSlipPDF = (summary: CleanerPaySummary) => {
+    const paymentRecord = paidRecords[`${summary.cleanerId}_${weekKey}`];
+    exportPaySlipPDF(summary, {
+      periodLabel,
+      periodTypeLabel,
+      weeksCountInPeriod,
+      isWeeklyMode: periodMode === 'weekly',
+      isPaid: Boolean(paymentRecord?.isPaid),
+      paidAt: paymentRecord?.paidAt,
+    });
   };
 
   const handleExportComprehensiveReport = () => {
@@ -1032,15 +1129,27 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
             <p className="text-xs text-neutral-500">
               Period: {periodLabel}
               {periodMode === 'weekly' && (
-                <> · <span className="font-semibold text-emerald-600 dark:text-emerald-400">{paidCleanersCount} of {cleanerPaySummaries.length} Cleaners Paid</span></>
+                <> · <span className="font-semibold text-emerald-600 dark:text-emerald-400">{visiblePaidCleanersCount} of {visibleCleanerPaySummaries.length} Cleaners Paid</span></>
               )}
             </p>
           </div>
           <span className="text-xs text-neutral-500 font-mono-numbers">
-            {cleanerPaySummaries.length} Cleaners
+            {visibleCleanerPaySummaries.length} {visibleCleanerPaySummaries.length === 1 ? 'Cleaner' : 'Cleaners'}
           </span>
         </div>
 
+        {visibleCleanerPaySummaries.length === 0 ? (
+          <div className="p-8 text-center">
+            <Users className="w-8 h-8 text-neutral-400 mx-auto mb-2" />
+            <p className="text-sm font-semibold text-neutral-700 dark:text-neutral-300">
+              No cleaners with payout or assigned tasks for this period
+            </p>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+              Cleaners with $0 payout or 0 assigned tasks are hidden from this breakdown.
+            </p>
+          </div>
+        ) : (
+        <>
         {/* Desktop Table View */}
         <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -1062,7 +1171,7 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
-              {cleanerPaySummaries.map((summary) => {
+              {visibleCleanerPaySummaries.map((summary) => {
                 const paymentKey = `${summary.cleanerId}_${weekKey}`;
                 const paymentRecord = paidRecords[paymentKey];
                 const isPaid = !!paymentRecord?.isPaid;
@@ -1104,11 +1213,69 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
 
                     {/* Special Task Pay */}
                     <td className="py-3.5 px-4 text-right font-mono-numbers text-amber-600 dark:text-amber-400 font-semibold whitespace-nowrap">
-                      <div>{formatCurrency(summary.specialTaskPay)}</div>
-                      {summary.specialTaskPay > 0 && periodMode !== 'weekly' && (
-                        <div className="text-[10px] text-neutral-400 font-normal font-sans">
-                          ${(cleaners.find(c => c.id === summary.cleanerId)?.specialTaskPayPerWeek || 0)}/wk × {weeksCountInPeriod} wks
+                      {periodMode === 'weekly' && canEditSpecialTask && editingSpecialCleanerId === summary.cleanerId ? (
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <span className="text-xs text-neutral-400">$</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            autoFocus
+                            value={specialTaskInput}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                                setSpecialTaskInput(val);
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSaveSpecialTask(summary.cleanerId);
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                handleCancelEditSpecialTask();
+                              }
+                            }}
+                            placeholder="0.00"
+                            aria-label={`Special task amount for ${summary.cleanerName}`}
+                            className="w-20 px-2 py-1 text-right text-xs font-mono font-bold bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white border border-amber-400 dark:border-amber-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FFB509]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveSpecialTask(summary.cleanerId)}
+                            className="p-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+                            title="Save special task amount"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelEditSpecialTask}
+                            className="p-1 rounded-md bg-neutral-200 dark:bg-neutral-700 hover:bg-neutral-300 dark:hover:bg-neutral-600 text-neutral-700 dark:text-neutral-200 transition-colors cursor-pointer"
+                            title="Cancel editing"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         </div>
+                      ) : periodMode === 'weekly' && canEditSpecialTask ? (
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditSpecialTask(summary.cleanerId, summary.specialTaskPay)}
+                          className="inline-flex items-center justify-end gap-1.5 px-2 py-1 -mr-2 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/40 border border-transparent hover:border-amber-200 dark:hover:border-amber-800/70 transition-colors cursor-pointer group"
+                          title="Edit special task pay for this week (supports any decimal amount)"
+                        >
+                          <span>{formatCurrency(summary.specialTaskPay)}</span>
+                          <Edit3 className="w-3 h-3 text-neutral-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 shrink-0" />
+                        </button>
+                      ) : (
+                        <>
+                          <div>{formatCurrency(summary.specialTaskPay)}</div>
+                          {summary.specialTaskPay > 0 && periodMode !== 'weekly' && (
+                            <div className="text-[10px] text-neutral-400 font-normal font-sans">
+                              ${(cleaners.find(c => c.id === summary.cleanerId)?.specialTaskPayPerWeek || 0)}/wk × {weeksCountInPeriod} wks
+                            </div>
+                          )}
+                        </>
                       )}
                     </td>
 
@@ -1175,7 +1342,7 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
                         <button
-                          onClick={() => setSelectedSummaryForModal(summary)}
+                          onClick={() => setSelectedCleanerIdForModal(summary.cleanerId)}
                           className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 transition-colors cursor-pointer"
                           title="View job breakdown"
                         >
@@ -1187,6 +1354,13 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
                           title={`Export Excel Pay Slip for ${periodLabel}`}
                         >
                           <Download className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleExportSlipPDF(summary)}
+                          className="p-1 text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-md cursor-pointer"
+                          title={`Save Pay Slip as PDF for ${periodLabel}`}
+                        >
+                          <FileText className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => handlePrintSlip(summary)}
@@ -1209,27 +1383,27 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
                 </td>
                 <td className="py-3.5 px-4 text-right text-neutral-500">—</td>
                 <td className="py-3.5 px-4 text-right font-mono-numbers">
-                  {totalHoursWorked.toFixed(1)} h
+                  {visibleTotalHours.toFixed(1)} h
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono-numbers">
-                  {formatCurrency(cleanerPaySummaries.reduce((s, c) => s + c.regularPay, 0))}
+                  {formatCurrency(visibleTotalRegularPay)}
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono-numbers text-amber-600 dark:text-amber-400">
-                  {formatCurrency(cleanerPaySummaries.reduce((s, c) => s + c.specialTaskPay, 0))}
+                  {formatCurrency(visibleTotalSpecialPay)}
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono-numbers font-black text-neutral-950 dark:text-white">
-                  <div>{formatCurrency(totalPayout)}</div>
+                  <div>{formatCurrency(visibleTotalPayout)}</div>
                   {periodMode === 'weekly' && (
                     <div className="text-[10px] font-sans font-medium text-neutral-500 dark:text-neutral-400 mt-0.5">
-                      {paidCleanersCount} of {cleanerPaySummaries.length} Cleaners Paid
+                      {visiblePaidCleanersCount} of {visibleCleanerPaySummaries.length} Cleaners Paid
                     </div>
                   )}
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono-numbers font-black text-neutral-950 dark:text-white">
-                  {formatCurrency(totalInvoicedAll)}
+                  {formatCurrency(visibleTotalInvoiced)}
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono-numbers font-black text-emerald-600 dark:text-emerald-400">
-                  {formatCurrency(totalMarginAll)}
+                  {formatCurrency(visibleTotalMargin)}
                 </td>
                 <td className="py-3.5 px-4"></td>
               </tr>
@@ -1239,7 +1413,7 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
 
         {/* Mobile View */}
         <div className="lg:hidden divide-y divide-neutral-200 dark:divide-neutral-800">
-          {cleanerPaySummaries.map((summary) => {
+          {visibleCleanerPaySummaries.map((summary) => {
             const paymentKey = `${summary.cleanerId}_${weekKey}`;
             const paymentRecord = paidRecords[paymentKey];
             const isPaid = !!paymentRecord?.isPaid;
@@ -1299,7 +1473,62 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
                   </div>
                   <div>
                     <span className="text-[10px] text-neutral-400 block">Special Allow</span>
-                    <span className="font-semibold text-amber-600 dark:text-amber-400">{formatCurrency(summary.specialTaskPay)}</span>
+                    {periodMode === 'weekly' && canEditSpecialTask && editingSpecialCleanerId === summary.cleanerId ? (
+                      <div className="mt-0.5 flex items-center gap-1">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          autoFocus
+                          value={specialTaskInput}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                              setSpecialTaskInput(val);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSaveSpecialTask(summary.cleanerId);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              handleCancelEditSpecialTask();
+                            }
+                          }}
+                          placeholder="0.00"
+                          aria-label={`Special task amount for ${summary.cleanerName}`}
+                          className="w-16 px-1.5 py-0.5 text-xs font-mono font-bold bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white border border-amber-400 rounded-md focus:outline-none focus:ring-1 focus:ring-[#FFB509]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveSpecialTask(summary.cleanerId)}
+                          className="p-1 rounded bg-emerald-600 text-white cursor-pointer shrink-0"
+                          title="Save"
+                        >
+                          <Check className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelEditSpecialTask}
+                          className="p-1 rounded bg-neutral-200 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200 cursor-pointer shrink-0"
+                          title="Cancel"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : periodMode === 'weekly' && canEditSpecialTask ? (
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditSpecialTask(summary.cleanerId, summary.specialTaskPay)}
+                        className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                        title="Tap to edit weekly special task amount"
+                      >
+                        <span>{formatCurrency(summary.specialTaskPay)}</span>
+                        <Edit3 className="w-3 h-3 text-neutral-400 shrink-0" />
+                      </button>
+                    ) : (
+                      <span className="font-semibold text-amber-600 dark:text-amber-400">{formatCurrency(summary.specialTaskPay)}</span>
+                    )}
                   </div>
                   <div>
                     <span className="text-[10px] text-neutral-400 block">Invoiced</span>
@@ -1309,17 +1538,26 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
 
                 <div className="flex items-center justify-between pt-1">
                   <button
-                    onClick={() => setSelectedSummaryForModal(summary)}
+                    onClick={() => setSelectedCleanerIdForModal(summary.cleanerId)}
                     className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
                   >
                     View {summary.taskCount} Assigned Jobs &rarr;
                   </button>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => handleExportSlip(summary)}
                       className="px-2.5 py-1 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 cursor-pointer"
+                      title="Export Excel Pay Slip"
                     >
-                      Export
+                      Excel
+                    </button>
+                    <button
+                      onClick={() => handleExportSlipPDF(summary)}
+                      className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1 cursor-pointer"
+                      title="Save Pay Slip as PDF"
+                    >
+                      <FileText className="w-3 h-3 text-rose-500" />
+                      <span>PDF</span>
                     </button>
                     <button
                       onClick={() => handlePrintSlip(summary)}
@@ -1333,6 +1571,8 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
             );
           })}
         </div>
+        </>
+        )}
       </div>
 
       {/* Cleaner Jobs Breakdown Modal */}
@@ -1349,7 +1589,7 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
                 </p>
               </div>
               <button
-                onClick={() => setSelectedSummaryForModal(null)}
+                onClick={() => setSelectedCleanerIdForModal(null)}
                 className="p-1.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1409,18 +1649,73 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
               )}
 
               {/* Special task allowance line */}
-              <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 flex items-center justify-between text-xs">
+              <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 flex items-center justify-between gap-3 text-xs">
                 <div>
                   <span className="font-bold text-amber-900 dark:text-amber-200">
                     Special Task Allowance
                   </span>
                   <p className="text-neutral-500 text-[11px]">
-                    Lead responsibilities, specialized cleans, equipment upkeep ({weeksCountInPeriod} wks)
+                    Lead responsibilities, specialized cleans, equipment upkeep ({weeksCountInPeriod} {weeksCountInPeriod === 1 ? 'wk' : 'wks'})
                   </p>
                 </div>
-                <span className="font-mono-numbers font-bold text-amber-800 dark:text-amber-300">
-                  {formatCurrency(selectedSummaryForModal.specialTaskPay)}
-                </span>
+                {periodMode === 'weekly' && canEditSpecialTask && editingSpecialCleanerId === selectedSummaryForModal.cleanerId ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs text-neutral-500 font-mono">$</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoFocus
+                      value={specialTaskInput}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                          setSpecialTaskInput(val);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveSpecialTask(selectedSummaryForModal.cleanerId);
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          handleCancelEditSpecialTask();
+                        }
+                      }}
+                      placeholder="0.00"
+                      className="w-24 px-2 py-1 text-right text-xs font-mono font-bold bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white border border-amber-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FFB509]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSaveSpecialTask(selectedSummaryForModal.cleanerId)}
+                      className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                      title="Save special task amount"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCancelEditSpecialTask}
+                      className="p-1.5 rounded-lg bg-neutral-200 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200 cursor-pointer"
+                      title="Cancel"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : periodMode === 'weekly' && canEditSpecialTask ? (
+                  <button
+                    type="button"
+                    onClick={() => handleStartEditSpecialTask(selectedSummaryForModal.cleanerId, selectedSummaryForModal.specialTaskPay)}
+                    className="inline-flex items-center gap-1.5 font-mono-numbers font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 px-2 py-1 rounded-lg transition-colors cursor-pointer shrink-0"
+                    title="Click to edit weekly special task amount"
+                  >
+                    <span>{formatCurrency(selectedSummaryForModal.specialTaskPay)}</span>
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <span className="font-mono-numbers font-bold text-amber-800 dark:text-amber-300">
+                    {formatCurrency(selectedSummaryForModal.specialTaskPay)}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1431,12 +1726,19 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
                   {formatCurrency(selectedSummaryForModal.totalPay)}
                 </span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2 flex-wrap justify-end">
                 <button
                   onClick={() => handleExportSlip(selectedSummaryForModal)}
                   className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-neutral-300 dark:border-neutral-700 cursor-pointer"
                 >
                   Export .xlsx
+                </button>
+                <button
+                  onClick={() => handleExportSlipPDF(selectedSummaryForModal)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Save PDF</span>
                 </button>
                 <button
                   onClick={() => setPrintModalOpen(true)}
@@ -1479,7 +1781,17 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
             <div className="bg-neutral-50 p-4 rounded-xl border border-neutral-200 grid grid-cols-3 gap-3 text-xs">
               <div>
                 <span className="text-neutral-500 block">Cleaner:</span>
-                <strong className="text-sm">{selectedSummaryForModal.cleanerName}</strong>
+                <strong className="text-sm block">{selectedSummaryForModal.cleanerName}</strong>
+                {selectedSummaryForModal.employmentType === 'contractor' && (
+                  <span className="text-[10px] font-mono text-neutral-600 block mt-0.5">
+                    Contractor{selectedSummaryForModal.abn ? ` · ABN ${selectedSummaryForModal.abn}` : ''}
+                  </span>
+                )}
+                {selectedSummaryForModal.employmentType === 'cash_on_hand' && (
+                  <span className="text-[10px] text-neutral-600 block mt-0.5">
+                    Cash on Hand
+                  </span>
+                )}
               </div>
               <div>
                 <span className="text-neutral-500 block">Base Pay Rate:</span>
@@ -1575,17 +1887,24 @@ export const PayAndInvoiceView: React.FC<PayAndInvoiceViewProps> = ({
               </div>
             </div>
 
-            {/* Print & Close Actions */}
-            <div className="flex items-center justify-end gap-3 pt-3 no-print">
+            {/* Print, Save PDF & Close Actions */}
+            <div className="flex items-center justify-end gap-2.5 pt-3 no-print flex-wrap">
               <button
                 onClick={() => setPrintModalOpen(false)}
-                className="px-4 py-2 text-xs font-semibold rounded-xl border border-neutral-300 text-neutral-700 cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold rounded-xl border border-neutral-300 text-neutral-700 hover:bg-neutral-50 cursor-pointer"
               >
                 Close
               </button>
               <button
+                onClick={() => handleExportSlipPDF(selectedSummaryForModal)}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-[#FFB509] hover:bg-[#EAA300] text-neutral-950 flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Save as PDF</span>
+              </button>
+              <button
                 onClick={() => window.print()}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-neutral-900 text-white flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white flex items-center gap-1.5 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print Document</span>

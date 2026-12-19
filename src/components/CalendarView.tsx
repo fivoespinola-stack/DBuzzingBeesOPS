@@ -170,13 +170,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </button>
           </div>
 
-          <button
-            onClick={() => onAddNewTask(selectedDateStr)}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-[#FFB509] hover:bg-[#EAA300] text-neutral-950 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-[#FFB509]"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Job</span>
-          </button>
+          {!isCleaner && (
+            <button
+              onClick={() => onAddNewTask(selectedDateStr)}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-[#FFB509] hover:bg-[#EAA300] text-neutral-950 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-[#FFB509]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Job</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -217,17 +219,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
           {/* Day of Week Headers */}
           <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-wider py-1">
-            <span className="text-amber-700 dark:text-amber-400 font-extrabold" title="Sunday: Special Tasks Only">
-              Sun <span className="hidden sm:inline text-[9px] font-semibold text-amber-600/80">(Special)</span>
-            </span>
+            <span className="text-amber-700 dark:text-amber-400 font-extrabold">Sun</span>
             <span className="text-neutral-400 dark:text-neutral-500">Mon</span>
             <span className="text-neutral-400 dark:text-neutral-500">Tue</span>
             <span className="text-neutral-400 dark:text-neutral-500">Wed</span>
             <span className="text-neutral-400 dark:text-neutral-500">Thu</span>
             <span className="text-neutral-400 dark:text-neutral-500">Fri</span>
-            <span className="text-amber-700 dark:text-amber-400 font-extrabold" title="Saturday: Special Tasks Only">
-              Sat <span className="hidden sm:inline text-[9px] font-semibold text-amber-600/80">(Special)</span>
-            </span>
+            <span className="text-amber-700 dark:text-amber-400 font-extrabold">Sat</span>
           </div>
 
           {/* Month Day Cells */}
@@ -321,7 +319,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {isWeekend(selectedDateStr) && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
                     <Sparkles className="w-2.5 h-2.5 text-amber-500" />
-                    Special Tasks Only
+                    Weekend
                   </span>
                 )}
               </div>
@@ -329,47 +327,44 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {formatDateLong(selectedDateStr)}
               </h3>
             </div>
-            <div className="flex items-center gap-2">
-              {selectedDayTasks.length > 0 && (
+            {!isCleaner && (
+              <div className="flex items-center gap-2">
+                {selectedDayTasks.length > 0 && (
+                  <button
+                    onClick={() => {
+                      if (onBulkSendConfirmation) onBulkSendConfirmation(selectedDayTasks);
+                      else onSendConfirmation(selectedDayTasks[0]);
+                    }}
+                    className="text-xs font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors"
+                    title="Direct 1-Click Send confirmations to all scheduled bookings on this day via Email First (Free). Zero popups."
+                  >
+                    <Send className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                    <span>1-Click Confirm All ({selectedDayTasks.length})</span>
+                  </button>
+                )}
                 <button
-                  onClick={() => {
-                    if (onBulkSendConfirmation) onBulkSendConfirmation(selectedDayTasks);
-                    else onSendConfirmation(selectedDayTasks[0]);
-                  }}
-                  className="text-xs font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors"
-                  title="Direct 1-Click Send confirmations to all scheduled bookings on this day via Email First (Free). Zero popups."
+                  onClick={() => onAddNewTask(selectedDateStr)}
+                  className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1"
                 >
-                  <Send className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                  <span>1-Click Confirm All ({selectedDayTasks.length})</span>
+                  <Plus className="w-3.5 h-3.5" />
+                  Schedule
                 </button>
-              )}
-              <button
-                onClick={() => onAddNewTask(selectedDateStr)}
-                className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                {isWeekend(selectedDateStr) ? 'Schedule Special' : 'Schedule'}
-              </button>
-            </div>
+              </div>
+            )}
           </div>
 
           {selectedDayTasks.length === 0 ? (
             <div className="p-8 text-center rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-dashed border-neutral-200 dark:border-neutral-700">
               <Clock4 className="w-6 h-6 text-neutral-400 mx-auto mb-2" />
               <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                {isWeekend(selectedDateStr) ? 'No special jobs scheduled on this weekend' : 'No cleaning jobs on this day'}
+                No cleaning jobs on this day
               </p>
-              {isWeekend(selectedDateStr) && (
-                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 max-w-xs mx-auto">
-                  Saturdays & Sundays are reserved for special tasks only. Client recurring tasks are scheduled Monday to Friday.
-                </p>
-              )}
               {!isCleaner && (
                 <button
                   onClick={() => onAddNewTask(selectedDateStr)}
                   className="mt-3 px-3 py-1.5 text-xs font-bold rounded-lg bg-[#FFB509] text-neutral-950 hover:bg-[#EAA300] transition-colors"
                 >
-                  {isWeekend(selectedDateStr) ? '+ Add Special Job for this Date' : '+ Add Job for this Date'}
+                  + Add Job for this Date
                 </button>
               )}
             </div>
@@ -431,6 +426,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         </span>
                         {(() => {
                           const meta = getConfirmationStatusMeta(task.confirmationStatus);
+                          if (isCleaner) {
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold border ${meta.bgClass} ${meta.textClass} ${meta.borderClass}`}
+                              >
+                                <span className={`w-1 h-1 rounded-full ${meta.dotClass}`} />
+                                <span>{meta.label}</span>
+                              </span>
+                            );
+                          }
                           return (
                             <button
                               onClick={() => onSendConfirmation(task)}
@@ -465,14 +470,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => onSendConfirmation(task)}
-                          className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md transition-colors shadow-2xs"
-                          title="1-Click Direct Send confirmation via Email First (Free). Zero popups."
-                        >
-                          <Send className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          <span>1-Click Confirm</span>
-                        </button>
+                        {!isCleaner && (
+                          <button
+                            onClick={() => onSendConfirmation(task)}
+                            className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md transition-colors shadow-2xs"
+                            title="1-Click Direct Send confirmation via Email First (Free). Zero popups."
+                          >
+                            <Send className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            <span>1-Click Confirm</span>
+                          </button>
+                        )}
 
                         {(userRole === 'staff' || isCleaner) ? (
                           <span className="text-[11px] font-mono font-medium text-neutral-400 italic">

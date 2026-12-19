@@ -34,7 +34,8 @@ import {
   subscribeToTasks, 
   subscribeToCleaners, 
   saveTaskToFirestore,
-  deleteTaskFromFirestore, 
+  deleteTaskFromFirestore,
+  deleteTasksBatchFromFirestore,
   deleteCleanerFromFirestore,
   testFirestoreConnection
 } from './services/firebase';
@@ -67,7 +68,7 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [cleaners, setCleaners] = useState<Cleaner[]>([]);
 
-  // Navigation tab: 'dashboard' | 'tasks' | 'calendar' | 'cleaners' | 'pay'
+  // Navigation tab: 'dashboard' | 'schedule' | 'tasks' | 'calendar' | 'cleaners' | 'pay'
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
 
   // Modals
@@ -81,6 +82,7 @@ export default function App() {
   const [confirmationTask, setConfirmationTask] = useState<Task | null>(null);
   const [confirmationBulkTasks, setConfirmationBulkTasks] = useState<Task[] | null>(null);
   const [confirmationModalOpen, setConfirmationModalOpen] = useState(false);
+  const [confirmationInitialEditContact, setConfirmationInitialEditContact] = useState(false);
 
   // Floating Toast notification for auto-scheduled recurring tasks
   const [recurringToast, setRecurringToast] = useState<{
@@ -116,6 +118,9 @@ export default function App() {
       setSession(active);
       setTasks(loadTasks());
       setCleaners(loadCleaners());
+      if (active.role === 'cleaner') {
+        setCurrentTab('schedule');
+      }
     } else {
       setSession(null);
     }
@@ -208,6 +213,7 @@ export default function App() {
     const newSession = createSession(username, rememberMe);
     setSession(newSession);
     setSessionExpiredMessage(null);
+    setCurrentTab(newSession.role === 'cleaner' ? 'schedule' : 'dashboard');
     // Load data upon login
     setTasks(loadTasks());
     setCleaners(loadCleaners());
@@ -241,6 +247,7 @@ export default function App() {
   }, []);
 
   const handleSaveTask = (savedTask: Task, futureRecurringInstances?: Task[]) => {
+    if (session?.role === 'cleaner') return;
     setTasks((prev) => {
       const exists = prev.some((t) => t.id === savedTask.id);
       let updated = exists
@@ -263,7 +270,7 @@ export default function App() {
   };
 
   const handleApproveBooking = async (taskToApprove: Task) => {
-    if (!session) return;
+    if (!session || session.role === 'cleaner') return;
     try {
       const isCurrentlyApproved = Boolean(taskToApprove.isApproved);
       const updatedTask: Task = {
@@ -300,7 +307,7 @@ export default function App() {
   };
 
   const handleRetryEmail = async (taskToRetry: Task) => {
-    if (!session) return;
+    if (!session || session.role === 'cleaner') return;
     try {
       const res = await retryEmailConfirmation(taskToRetry, cleaners, session.name);
       setTasks((prev) => {
@@ -332,6 +339,7 @@ export default function App() {
   };
 
   const handleDeleteTask = (taskId: string) => {
+    if (session?.role === 'cleaner') return;
     setTasks((prev) => {
       const updated = prev.filter((t) => t.id !== taskId);
       saveTasks(updated);
@@ -342,7 +350,28 @@ export default function App() {
     });
   };
 
+  const handleDeleteMultipleTasks = (taskIds: string[]) => {
+    if (session?.role === 'cleaner' || !taskIds || taskIds.length === 0) return;
+    const idsSet = new Set(taskIds);
+    setTasks((prev) => {
+      const updated = prev.filter((t) => !idsSet.has(t.id));
+      try {
+        localStorage.setItem('dbuzzingbees_tasks_prod_v1', JSON.stringify(updated));
+      } catch (_) {}
+      return updated;
+    });
+    deleteTasksBatchFromFirestore(taskIds).catch((err) => {
+      console.warn('Firestore bulk task deletion notice:', err);
+    });
+    setActionToast({
+      type: 'success',
+      title: 'Selected Tasks Deleted',
+      message: `Deleted ${taskIds.length} selected ${taskIds.length === 1 ? 'task' : 'tasks'}.`,
+    });
+  };
+
   const handleDuplicateTask = (task: Task) => {
+    if (session?.role === 'cleaner') return;
     const duplicated: Task = {
       ...task,
       id: `task-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -354,12 +383,14 @@ export default function App() {
   };
 
   const handleOpenAddNewTask = (defaultDate?: string) => {
+    if (session?.role === 'cleaner') return;
     setTaskToEdit(null);
     setTaskModalDefaultDate(defaultDate);
     setTaskModalOpen(true);
   };
 
   const handleOpenEditTask = (task: Task) => {
+    if (session?.role === 'cleaner') return;
     setTaskToEdit(task);
     setTaskModalDefaultDate(undefined);
     setTaskModalOpen(true);
@@ -367,7 +398,7 @@ export default function App() {
 
   // 1-Click Direct Confirmation Send (Zero Modal / Zero Popups)
   const handleDirectSendConfirmation = useCallback(async (targetTask: Task) => {
-    if (!sessionRef.current) return;
+    if (!sessionRef.current || sessionRef.current.role === 'cleaner') return;
     try {
       const res = await sendBookingConfirmation(targetTask, cleaners, {
         isAutomatic: false,
@@ -405,7 +436,7 @@ export default function App() {
 
   // 1-Click Direct Bulk Confirmation Send (Zero Modal / Zero Popups)
   const handleDirectBulkSendConfirmation = useCallback(async (selectedTasks: Task[]) => {
-    if (!sessionRef.current || selectedTasks.length === 0) return;
+    if (!sessionRef.current || sessionRef.current.role === 'cleaner' || selectedTasks.length === 0) return;
     let sentCount = 0;
     let failCount = 0;
     const updatedList: Task[] = [];
@@ -440,10 +471,12 @@ export default function App() {
     });
   }, [cleaners]);
 
-  // Optional manual preview modal if explicitly requested
-  const handleOpenCustomizeModal = useCallback((task: Task) => {
+  // Optional manual preview / edit contact modal
+  const handleOpenCustomizeModal = useCallback((task: Task, openEditContact = false) => {
+    if (sessionRef.current?.role === 'cleaner') return;
     setConfirmationTask(task);
     setConfirmationBulkTasks(null);
+    setConfirmationInitialEditContact(openEditContact);
     setConfirmationModalOpen(true);
   }, []);
 
@@ -567,10 +600,10 @@ export default function App() {
     return tasks;
   }, [tasks, session?.role, session?.cleanerId]);
 
-  // Prevent cleaner access to Cleaners or Pay tabs
+  // Restrict cleaners strictly to My Schedule (no Dashboard, Task List, Calendar, Cleaners, or Pay)
   useEffect(() => {
-    if (session?.role === 'cleaner' && (currentTab === 'cleaners' || currentTab === 'pay')) {
-      setCurrentTab('dashboard');
+    if (session?.role === 'cleaner' && currentTab !== 'schedule') {
+      setCurrentTab('schedule');
     }
   }, [session?.role, currentTab]);
 
@@ -608,7 +641,8 @@ export default function App() {
       {/* Main Content Workspace Container - Expanded max-w on desktop to optimize table visibility */}
       <main className="flex-1 max-w-7xl xl:max-w-[1760px] 2xl:max-w-[1920px] w-full mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 pt-5 sm:pt-6 pb-16 transition-all">
         
-        {currentTab === 'dashboard' && (
+        {((currentTab === 'dashboard' && session.role !== 'cleaner') ||
+          (currentTab === 'schedule' && session.role === 'cleaner')) && (
           <DashboardView
             tasks={displayedTasks}
             cleaners={cleaners}
@@ -623,13 +657,14 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'tasks' && (
+        {currentTab === 'tasks' && session.role !== 'cleaner' && (
           <TaskListView
             tasks={displayedTasks}
             cleaners={cleaners}
             onToggleComplete={handleToggleComplete}
             onEditTask={handleOpenEditTask}
             onDeleteTask={handleDeleteTask}
+            onDeleteMultipleTasks={handleDeleteMultipleTasks}
             onDuplicateTask={handleDuplicateTask}
             onAddNewTask={() => handleOpenAddNewTask()}
             onExportTasks={handleExportFilteredTasks}
@@ -642,7 +677,7 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'calendar' && (
+        {currentTab === 'calendar' && session.role !== 'cleaner' && (
           <CalendarView
             tasks={displayedTasks}
             cleaners={cleaners}
@@ -655,7 +690,7 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'cleaners' && (
+        {currentTab === 'cleaners' && session.role !== 'cleaner' && (
           <CleanerManagementView
             cleaners={cleaners}
             tasks={tasks}
@@ -665,11 +700,12 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'pay' && (
+        {currentTab === 'pay' && session.role !== 'cleaner' && (
           <PayAndInvoiceView
             tasks={tasks}
             cleaners={cleaners}
             onExportAllPay={handleExportAllPay}
+            onSaveCleaner={handleSaveCleaner}
             userRole={session.role}
             currentUserName={session.name}
           />
@@ -687,7 +723,7 @@ export default function App() {
           </div>
           <div className="flex items-center gap-4">
             <span>Signed in as <strong className="text-neutral-800 dark:text-neutral-200">{session.name}</strong> ({session.role})</span>
-            {session.role !== 'staff' && (
+            {session.role !== 'staff' && session.role !== 'cleaner' && (
               <>
                 <span>·</span>
                 <button
@@ -709,54 +745,61 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Task Add / Edit Modal */}
-      <TaskModal
-        isOpen={taskModalOpen}
-        onClose={() => setTaskModalOpen(false)}
-        onSave={handleSaveTask}
-        taskToEdit={taskToEdit}
-        cleaners={cleaners}
-        defaultDate={taskModalDefaultDate}
-        tasks={tasks}
-      />
+      {/* Admin / Manager Modals (Not accessible to Cleaners) */}
+      {session.role !== 'cleaner' && (
+        <>
+          {/* Task Add / Edit Modal */}
+          <TaskModal
+            isOpen={taskModalOpen}
+            onClose={() => setTaskModalOpen(false)}
+            onSave={handleSaveTask}
+            taskToEdit={taskToEdit}
+            cleaners={cleaners}
+            defaultDate={taskModalDefaultDate}
+            tasks={tasks}
+          />
 
-      {/* Import & Export Modal */}
-      <ImportExportModal
-        isOpen={importExportModalOpen}
-        onClose={() => setImportExportModalOpen(false)}
-        tasks={tasks}
-        cleaners={cleaners}
-        onImportComplete={handleImportComplete}
-        onResetData={handleResetData}
-        onRestoreSnapshot={handleRestoreSnapshot}
-        companySettings={loadCompanySettings()}
-        userRole={session.role}
-      />
+          {/* Import & Export Modal */}
+          <ImportExportModal
+            isOpen={importExportModalOpen}
+            onClose={() => setImportExportModalOpen(false)}
+            tasks={tasks}
+            cleaners={cleaners}
+            onImportComplete={handleImportComplete}
+            onResetData={handleResetData}
+            onRestoreSnapshot={handleRestoreSnapshot}
+            companySettings={loadCompanySettings()}
+            userRole={session.role}
+          />
 
-      {/* Staff Users Management Modal */}
-      <StaffUsersModal
-        isOpen={staffUsersModalOpen}
-        onClose={() => setStaffUsersModalOpen(false)}
-        currentUser={session}
-        cleaners={cleaners}
-      />
+          {/* Staff Users Management Modal */}
+          <StaffUsersModal
+            isOpen={staffUsersModalOpen}
+            onClose={() => setStaffUsersModalOpen(false)}
+            currentUser={session}
+            cleaners={cleaners}
+          />
 
-      {/* Send Confirmation Modal (WhatsApp, Messenger, SMS, Email, Clipboard) */}
-      {confirmationModalOpen && (
-        <SendConfirmationModal
-          isOpen={confirmationModalOpen}
-          onClose={() => {
-            setConfirmationModalOpen(false);
-            setConfirmationTask(null);
-            setConfirmationBulkTasks(null);
-          }}
-          task={confirmationTask}
-          tasks={confirmationBulkTasks || undefined}
-          cleaners={cleaners}
-          currentUser={session}
-          onUpdateTask={handleUpdateTaskFromConfirmation}
-          onBulkUpdateTasks={handleBulkUpdateTasksFromConfirmation}
-        />
+          {/* Send Confirmation Modal (WhatsApp, Messenger, SMS, Email, Clipboard) */}
+          {confirmationModalOpen && (
+            <SendConfirmationModal
+              isOpen={confirmationModalOpen}
+              onClose={() => {
+                setConfirmationModalOpen(false);
+                setConfirmationTask(null);
+                setConfirmationBulkTasks(null);
+                setConfirmationInitialEditContact(false);
+              }}
+              task={confirmationTask}
+              tasks={confirmationBulkTasks || undefined}
+              cleaners={cleaners}
+              currentUser={session}
+              onUpdateTask={handleUpdateTaskFromConfirmation}
+              onBulkUpdateTasks={handleBulkUpdateTasksFromConfirmation}
+              initialEditContact={confirmationInitialEditContact}
+            />
+          )}
+        </>
       )}
 
       {/* Auto-Scheduled Recurring Task Toast */}

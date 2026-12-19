@@ -100,6 +100,8 @@ export interface Task {
   lastConfirmationChannel?: ConfirmationChannel;
 }
 
+export type CleanerEmploymentType = 'contractor' | 'cash_on_hand';
+
 export interface Cleaner {
   id: string;
   name: string;
@@ -107,6 +109,9 @@ export interface Cleaner {
   email: string;
   hourlyRate: number; // pay rate to cleaner $/hr (e.g. 28)
   specialTaskPayPerWeek: number; // weekly extra stipend for special tasks/lead/hazmat (e.g. $50)
+  weeklySpecialTaskOverrides?: Record<string, number>; // per-week overrides keyed by week start YYYY-MM-DD
+  employmentType?: CleanerEmploymentType; // 'contractor' or 'cash_on_hand'
+  abn?: string; // Australian Business Number (required for contractors, none for cash on hand)
   status: 'active' | 'inactive';
   notes?: string;
 }
@@ -141,6 +146,8 @@ export interface CleanerPaySummary {
   cleanerId: string;
   cleanerName: string;
   hourlyRate: number;
+  employmentType?: CleanerEmploymentType;
+  abn?: string;
   completedHours: number;
   scheduledHours: number;
   regularPay: number;

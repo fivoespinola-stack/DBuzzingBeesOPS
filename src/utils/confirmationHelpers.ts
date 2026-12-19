@@ -1,20 +1,18 @@
 import { Task, Cleaner, CompanySettings, ConfirmationChannel, ConfirmationStatus } from '../types';
 import { formatDateLong, formatTime12h, formatDate } from './formatters';
 
-export const DEFAULT_CONFIRMATION_SUBJECT = 'Cleaning Service Booking Confirmed';
+export const DEFAULT_CONFIRMATION_SUBJECT = 'Cleaning Service Schedule – Please Reply YES to Confirm';
 
 export const DEFAULT_CONFIRMATION_TEMPLATE = `Hello [Client Name],
 
-Thank you for booking with DBuzzingBees.
-
-Your cleaning service has been confirmed.
+Here are the details of your upcoming cleaning service schedule with DBuzzingBees:
 
 Service Date: [Date]
 Service Time: [Time]
 Cleaner: [Cleaner Name]
 Address: [Service Address]
 
-If you need to reschedule or have any questions, please contact us.
+Please reply with "YES" to confirm your schedule. If you have any changes in schedule, please contact us.
 
 Thank you for choosing DBuzzingBees.
 
@@ -243,7 +241,7 @@ export const generateConfirmationHtml = (
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cleaning Service Booking Confirmed</title>
+  <title>Cleaning Service Schedule – Please Reply YES to Confirm</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f7f7f8; margin: 0; padding: 24px; color: #1f2937; line-height: 1.5; }
     .email-container { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e5e7eb; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
@@ -272,18 +270,18 @@ export const generateConfirmationHtml = (
         <span style="font-size: 22px;">🐝</span>
       </div>
       <h1 class="brand-title">DBuzzingBees</h1>
-      <p style="margin: 4px 0 0; font-size: 13px; color: #3f3f46; font-weight: 600;">Booking Confirmation</p>
+      <p style="margin: 4px 0 0; font-size: 13px; color: #3f3f46; font-weight: 600;">Upcoming Schedule Confirmation</p>
     </div>
 
     <div class="content">
       <p class="greeting">Hello ${clientName},</p>
       
       <p style="margin: 0 0 12px; font-size: 15px; color: #374151;">
-        Thank you for booking with DBuzzingBees.
+        Here are the details of your upcoming cleaning service schedule with DBuzzingBees:
       </p>
       
-      <p style="margin: 0 0 16px; font-size: 15px; color: #10b981; font-weight: 600;">
-        ✔ Your cleaning service has been confirmed.
+      <p style="margin: 0 0 16px; font-size: 15px; color: #d97706; font-weight: 600;">
+        Please reply with "YES" to confirm your schedule.
       </p>
 
       <div class="summary-card">
@@ -311,7 +309,7 @@ export const generateConfirmationHtml = (
       </div>
 
       <p style="margin: 16px 0; font-size: 14px; color: #4b5563;">
-        If you need to reschedule or have any questions, please contact us.
+        If you have any changes in schedule, please contact us.
       </p>
 
       <div class="btn-container">

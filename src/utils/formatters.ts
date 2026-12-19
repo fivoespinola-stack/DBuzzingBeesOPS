@@ -368,7 +368,6 @@ export const adjustDateStringToWeekday = (dateStr: string, preferFriday: boolean
 /**
  * Calculates the next scheduled date (YYYY-MM-DD) based on recurrence setting.
  * Supports: 'daily' (+1 day), 'weekly' (+7 days), 'monthly' (+1 month with day-clamping).
- * Strictly guarantees that recurring client tasks skip weekends (Saturday and Sunday).
  */
 export const calculateNextScheduledDate = (
   dateStr: string,
@@ -394,15 +393,6 @@ export const calculateNextScheduledDate = (
       if (date.getMonth() !== (targetMonth % 12)) {
         date.setDate(0);
       }
-    }
-
-    // Strict rule: Recurring client tasks must NEVER fall on Saturday or Sunday
-    // If next date falls on Saturday, advance to Monday (+2 days)
-    // If next date falls on Sunday, advance to Monday (+1 day)
-    if (date.getDay() === 6) {
-      date.setDate(date.getDate() + 2);
-    } else if (date.getDay() === 0) {
-      date.setDate(date.getDate() + 1);
     }
 
     const y = date.getFullYear();
@@ -451,7 +441,7 @@ export const formatRecurrenceLabel = (recurrence?: RecurrenceType): string => {
 };
 
 /**
- * Checks if a frequency should be scheduled across the cleaning calendar for the next 6 months.
+ * Checks if a frequency should be scheduled across the cleaning calendar for the next 3 months.
  * All frequencies EXCEPT 'one-off', 'flexible', and 'others' are recurring.
  */
 export const isRecurringFrequency = (freq?: string): boolean => {
@@ -464,23 +454,26 @@ export const isRecurringFrequency = (freq?: string): boolean => {
 };
 
 /**
-/**
- * Standard weekday pairs for twice-a-week frequency.
- * Days: 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday.
- * Preserves the chosen scheduled day every single week!
+ * Standard day pairs for twice-a-week frequency.
+ * Days: 0=Sunday, 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday.
+ * Preserves the chosen scheduled day every single week (including Saturday and Sunday).
  */
 export const getTwiceAWeekDayPair = (dayOfWeek: number): [number, number] => {
   switch (dayOfWeek) {
+    case 0: // Sunday -> Thursday & Sunday
+      return [4, 0];
     case 1: // Monday -> Monday & Thursday
       return [1, 4];
     case 2: // Tuesday -> Tuesday & Friday
       return [2, 5];
-    case 3: // Wednesday -> Wednesday & Friday (always falls on Wednesday every week!)
+    case 3: // Wednesday -> Wednesday & Friday
       return [3, 5];
-    case 4: // Thursday -> Monday & Thursday (always falls on Thursday every week!)
+    case 4: // Thursday -> Monday & Thursday
       return [1, 4];
-    case 5: // Friday -> Tuesday & Friday (always falls on Friday every week!)
+    case 5: // Friday -> Tuesday & Friday
       return [2, 5];
+    case 6: // Saturday -> Wednesday & Saturday
+      return [3, 6];
     default:
       return [1, 4];
   }
@@ -492,12 +485,11 @@ export const getDayOfWeekName = (dayNum: number): string => {
 };
 
 /**
- * Returns a human-friendly cadence description mentioning the exact fixed weekdays.
+ * Returns a human-friendly cadence description mentioning the exact fixed days.
  */
 export const getRecurrenceCadenceSummary = (dateStr: string, frequency: string): string => {
   if (!dateStr || !isRecurringFrequency(frequency)) return '';
-  const sanitized = adjustDateStringToWeekday(dateStr, false);
-  const [y, m, d] = sanitized.split('-').map(Number);
+  const [y, m, d] = dateStr.split('-').map(Number);
   const date = new Date(y, m - 1, d, 12, 0, 0);
   const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });
 
@@ -518,25 +510,21 @@ export const getRecurrenceCadenceSummary = (dateStr: string, frequency: string):
     return `Every 3 weeks on ${dayName} for the next 3 months`;
   }
   if (norm === 'monthly') {
-    return `Monthly around day ${d} (weekdays only) for the next 3 months`;
+    return `Monthly around day ${d} for the next 3 months`;
   }
   if (norm === 'end-of-month') {
-    return `End of each month (last weekday) for the next 3 months`;
+    return `End of each month for the next 3 months`;
   }
   if (norm === 'every-2-months') {
     return `Every 2 months around day ${d} for the next 3 months`;
   }
-  return `Recurring schedule for the next 3 months (strictly weekdays only)`;
+  return `Recurring schedule for the next 3 months`;
 };
 
 /**
  * Returns all scheduled dates (YYYY-MM-DD) across the next 3 months for a given frequency.
  * Starts from startDateStr and steps through 3 calendar months (approx 92 days).
- * 
- * Rules:
- * 1. Weekly: task scheduled on Monday falls on Monday next week, Monday after, etc.
- * 2. Twice a week: task scheduled on Wednesday falls on Wednesday too in every subsequent week, paired with Friday.
- * 3. Weekends: No recurring task EVER falls on Saturday or Sunday (reserved strictly for special tasks / client requests).
+ * Supports Monday through Sunday (including Saturday and Sunday recurring visits).
  */
 export const getScheduledDatesForThreeMonths = (
   startDateStr: string,
@@ -545,14 +533,12 @@ export const getScheduledDatesForThreeMonths = (
   if (!startDateStr || !isRecurringFrequency(frequency)) return [startDateStr];
 
   try {
-    // If the base startDateStr is on a weekend, adjust it to a weekday first
-    const sanitizedStartStr = adjustDateStringToWeekday(startDateStr, false);
-    const [y, m, d] = sanitizedStartStr.split('-').map(Number);
+    const [y, m, d] = startDateStr.split('-').map(Number);
     const start = new Date(y, m - 1, d, 12, 0, 0);
     const cutoff = new Date(y, m - 1, d, 12, 0, 0);
     cutoff.setMonth(cutoff.getMonth() + 3);
 
-    const dates: string[] = [sanitizedStartStr];
+    const dates: string[] = [startDateStr];
     const toDateStr = (date: Date) => {
       const yr = date.getFullYear();
       const mo = String(date.getMonth() + 1).padStart(2, '0');
@@ -563,41 +549,40 @@ export const getScheduledDatesForThreeMonths = (
     const norm = frequency.toLowerCase().trim();
 
     if (norm === 'twice-a-week') {
-      const startDay = start.getDay(); // 1 to 5 (weekday)
+      const startDay = start.getDay(); // 0 (Sun) to 6 (Sat)
       const [dayA, dayB] = getTwiceAWeekDayPair(startDay);
 
-      // Find Monday of the week of start date (12:00 noon)
-      const mondayOffset = startDay - 1;
+      // Find Monday of the Mon-Sun week containing start date
+      const mondayOffset = startDay === 0 ? 6 : startDay - 1;
       const weekMonday = new Date(start);
       weekMonday.setDate(weekMonday.getDate() - mondayOffset);
+
+      const offsetA = dayA === 0 ? 6 : dayA - 1;
+      const offsetB = dayB === 0 ? 6 : dayB - 1;
 
       let currentMonday = new Date(weekMonday);
 
       while (true) {
-        // Date for dayA (e.g. Wednesday)
         const dateA = new Date(currentMonday);
-        dateA.setDate(dateA.getDate() + (dayA - 1));
+        dateA.setDate(dateA.getDate() + offsetA);
 
-        // Date for dayB (e.g. Friday)
         const dateB = new Date(currentMonday);
-        dateB.setDate(dateB.getDate() + (dayB - 1));
+        dateB.setDate(dateB.getDate() + offsetB);
 
         if (dateA > cutoff && dateB > cutoff) {
           break;
         }
 
-        // Add dateA if it's on or after start date and within cutoff
         if (dateA >= start && dateA <= cutoff) {
           const strA = toDateStr(dateA);
-          if (!dates.includes(strA) && !isWeekend(strA)) {
+          if (!dates.includes(strA)) {
             dates.push(strA);
           }
         }
 
-        // Add dateB if it's on or after start date and within cutoff
         if (dateB >= start && dateB <= cutoff) {
           const strB = toDateStr(dateB);
-          if (!dates.includes(strB) && !isWeekend(strB)) {
+          if (!dates.includes(strB)) {
             dates.push(strB);
           }
         }
@@ -612,11 +597,7 @@ export const getScheduledDatesForThreeMonths = (
         curr = new Date(curr);
         curr.setDate(curr.getDate() + 7);
         if (curr > cutoff) break;
-        const dStr = toDateStr(curr);
-        // Guaranteed same day of the week; verify weekday safety
-        if (!isWeekend(dStr)) {
-          dates.push(dStr);
-        }
+        dates.push(toDateStr(curr));
       }
     } else if (norm === 'fortnightly') {
       let curr = new Date(start);
@@ -624,10 +605,7 @@ export const getScheduledDatesForThreeMonths = (
         curr = new Date(curr);
         curr.setDate(curr.getDate() + 14);
         if (curr > cutoff) break;
-        const dStr = toDateStr(curr);
-        if (!isWeekend(dStr)) {
-          dates.push(dStr);
-        }
+        dates.push(toDateStr(curr));
       }
     } else if (norm === 'every-3rd-week') {
       let curr = new Date(start);
@@ -635,10 +613,7 @@ export const getScheduledDatesForThreeMonths = (
         curr = new Date(curr);
         curr.setDate(curr.getDate() + 21);
         if (curr > cutoff) break;
-        const dStr = toDateStr(curr);
-        if (!isWeekend(dStr)) {
-          dates.push(dStr);
-        }
+        dates.push(toDateStr(curr));
       }
     } else if (norm === 'monthly') {
       let monthStep = 1;
@@ -650,10 +625,8 @@ export const getScheduledDatesForThreeMonths = (
         const clampedDay = Math.min(d, maxDays);
         const curr = new Date(yr, mo, clampedDay, 12, 0, 0);
         if (curr > cutoff) break;
-        // Strictly ensure weekday: Saturday -> Friday (-1 day); Sunday -> Monday (+1 day)
-        const adjusted = ensureWeekdayDate(curr);
-        const dStr = toDateStr(adjusted);
-        if (!dates.includes(dStr) && !isWeekend(dStr)) {
+        const dStr = toDateStr(curr);
+        if (!dates.includes(dStr)) {
           dates.push(dStr);
         }
         monthStep++;
@@ -666,10 +639,8 @@ export const getScheduledDatesForThreeMonths = (
         const mo = targetMonthIndex % 12;
         const lastDay = new Date(yr, mo + 1, 0, 12, 0, 0);
         if (lastDay > cutoff) break;
-        // Shift Saturday or Sunday to Friday so it remains in that month on a business day
-        const adjusted = ensureWeekdayDate(lastDay, true);
-        const dStr = toDateStr(adjusted);
-        if (!dates.includes(dStr) && !isWeekend(dStr)) {
+        const dStr = toDateStr(lastDay);
+        if (!dates.includes(dStr)) {
           dates.push(dStr);
         }
         monthStep++;
@@ -684,21 +655,17 @@ export const getScheduledDatesForThreeMonths = (
         const clampedDay = Math.min(d, maxDays);
         const curr = new Date(yr, mo, clampedDay, 12, 0, 0);
         if (curr > cutoff) break;
-        const adjusted = ensureWeekdayDate(curr);
-        const dStr = toDateStr(adjusted);
-        if (!dates.includes(dStr) && !isWeekend(dStr)) {
+        const dStr = toDateStr(curr);
+        if (!dates.includes(dStr)) {
           dates.push(dStr);
         }
         monthStep += 2;
       }
     }
 
-    // Final safety filter: strictly ensure NO weekend date is ever returned, sorted chronologically
-    return Array.from(new Set(dates))
-      .filter((ds) => !isWeekend(ds))
-      .sort();
+    return Array.from(new Set(dates)).sort();
   } catch {
-    return [startDateStr].filter((ds) => !isWeekend(ds));
+    return [startDateStr];
   }
 };
 

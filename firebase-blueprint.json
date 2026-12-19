@@ -84,6 +84,9 @@
         "email": { "type": "string" },
         "hourlyRate": { "type": "number" },
         "specialTaskPayPerWeek": { "type": "number" },
+        "weeklySpecialTaskOverrides": { "type": "object", "description": "Per-week special task pay overrides keyed by week start YYYY-MM-DD" },
+        "employmentType": { "type": "string", "enum": ["contractor", "cash_on_hand"], "description": "Whether cleaner is engaged as a contractor or paid cash on hand" },
+        "abn": { "type": "string", "description": "ABN number for contractor cleaners (empty when cash on hand)" },
         "status": { "type": "string" },
         "notes": { "type": "string" }
       },

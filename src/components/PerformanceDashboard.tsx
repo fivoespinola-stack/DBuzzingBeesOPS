@@ -257,23 +257,23 @@ export const PerformanceDashboard: React.FC<PerformanceDashboardProps> = ({ task
   };
 
   return (
-    <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-6 transition-all">
+    <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 shadow-sm space-y-5 sm:space-y-6 transition-all overflow-hidden">
       
       {/* Header & Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-neutral-100 dark:border-neutral-800">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4 pb-4 border-b border-neutral-100 dark:border-neutral-800">
         <div>
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#FFB509] to-amber-600 flex items-center justify-center text-neutral-950 font-bold shadow-xs">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#FFB509] to-amber-600 flex items-center justify-center text-neutral-950 font-bold shadow-xs shrink-0">
               <BarChart3 className="w-4 h-4 text-neutral-950 stroke-[2.5]" />
             </div>
-            <h2 className="text-lg sm:text-xl font-extrabold text-neutral-900 dark:text-white tracking-tight flex items-center gap-2">
+            <h2 className="text-base sm:text-xl font-extrabold text-neutral-900 dark:text-white tracking-tight flex flex-wrap items-center gap-2">
               <span>Performance Dashboard</span>
-              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                Live Revenue & Volume
+              <span className="text-[10px] sm:text-[11px] font-bold px-2 sm:px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                Live Revenue &amp; Volume
               </span>
             </h2>
           </div>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+          <p className="text-[11px] sm:text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             Visualizing Monthly Recurring Revenue (MRR), total completed cleaning jobs, and operational velocity.
           </p>
         </div>
@@ -281,38 +281,38 @@ export const PerformanceDashboard: React.FC<PerformanceDashboardProps> = ({ task
         {/* Action Controls & View Switcher */}
         <div className="flex flex-wrap items-center gap-2">
           {/* View Mode Toggle */}
-          <div className="flex items-center p-1 bg-neutral-100 dark:bg-neutral-800 rounded-xl text-xs font-semibold">
+          <div className="flex items-center p-1 bg-neutral-100 dark:bg-neutral-800 rounded-xl text-[11px] sm:text-xs font-semibold">
             <button
               onClick={() => setActiveTab('combined')}
-              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
                 activeTab === 'combined'
                   ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs font-bold'
                   : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
               }`}
             >
-              <Layers className="w-3.5 h-3.5 text-amber-500" />
+              <Layers className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               <span>Combined</span>
             </button>
             <button
               onClick={() => setActiveTab('revenue')}
-              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
                 activeTab === 'revenue'
                   ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs font-bold'
                   : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
               }`}
             >
-              <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
-              <span>MRR & Revenue</span>
+              <DollarSign className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span>MRR &amp; Revenue</span>
             </button>
             <button
               onClick={() => setActiveTab('volume')}
-              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
                 activeTab === 'volume'
                   ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs font-bold'
                   : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
               }`}
             >
-              <CheckCircle2 className="w-3.5 h-3.5 text-blue-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
               <span>Completed Jobs</span>
             </button>
           </div>
@@ -331,26 +331,26 @@ export const PerformanceDashboard: React.FC<PerformanceDashboardProps> = ({ task
       </div>
 
       {/* KPI Cards Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         
         {/* KPI 1: Monthly Recurring Revenue (MRR) */}
-        <div className="p-4 rounded-2xl bg-amber-500/10 dark:bg-amber-500/10 border border-amber-500/30 dark:border-amber-500/20 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">
-            <span className="flex items-center gap-1">
-              <Repeat className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Current MRR</span>
+        <div className="p-3 sm:p-4 rounded-2xl bg-amber-500/10 dark:bg-amber-500/10 border border-amber-500/30 dark:border-amber-500/20 shadow-2xs min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] sm:text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wide sm:tracking-wider">
+            <span className="flex items-center gap-1 min-w-0">
+              <Repeat className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate">Current MRR</span>
             </span>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200">
+            <span className="text-[9px] sm:text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 shrink-0">
               Recurring
             </span>
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-white font-mono-numbers">
+          <div className="mt-2 text-base min-[420px]:text-lg sm:text-2xl xl:text-3xl font-extrabold text-neutral-900 dark:text-white font-mono-numbers tracking-tight leading-tight">
             {formatCurrency(summary.currentMRR)}
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-xs text-neutral-600 dark:text-neutral-400">
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs text-neutral-600 dark:text-neutral-400 leading-snug">
             <span>{summary.recurringClientsCount} Active Recurring Clients</span>
             {summary.mrrGrowth !== 0 && (
-              <span className={`font-semibold font-mono text-[11px] ${summary.mrrGrowth >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+              <span className={`font-semibold font-mono text-[10px] sm:text-[11px] ${summary.mrrGrowth >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
                 {summary.mrrGrowth >= 0 ? `+${summary.mrrGrowth.toFixed(1)}%` : `${summary.mrrGrowth.toFixed(1)}%`}
               </span>
             )}
@@ -358,65 +358,65 @@ export const PerformanceDashboard: React.FC<PerformanceDashboardProps> = ({ task
         </div>
 
         {/* KPI 2: Total Completed Jobs */}
-        <div className="p-4 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/10 border border-emerald-500/30 dark:border-emerald-500/20 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">
-            <span className="flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Completed Jobs</span>
+        <div className="p-3 sm:p-4 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/10 border border-emerald-500/30 dark:border-emerald-500/20 shadow-2xs min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] sm:text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wide sm:tracking-wider">
+            <span className="flex items-center gap-1 min-w-0">
+              <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">Completed Jobs</span>
             </span>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200">
+            <span className="text-[9px] sm:text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 shrink-0">
               {summary.overallCompletionRate}% Rate
             </span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-white font-mono-numbers">
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            <span className="text-base min-[420px]:text-lg sm:text-2xl xl:text-3xl font-extrabold text-neutral-900 dark:text-white font-mono-numbers tracking-tight leading-tight">
               {summary.completedJobsAllTime}
             </span>
-            <span className="text-xs text-neutral-500 font-mono">
+            <span className="text-[11px] sm:text-xs text-neutral-500 font-mono">
               / {summary.totalJobsAllTime} scheduled
             </span>
           </div>
-          <div className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+          <div className="mt-1.5 text-[11px] sm:text-xs text-neutral-600 dark:text-neutral-400 leading-snug">
             Earned: <strong className="text-emerald-700 dark:text-emerald-400 font-mono-numbers">{formatCurrency(summary.completedRevenueAllTime)}</strong>
           </div>
         </div>
 
         {/* KPI 3: Total Scheduled Revenue */}
-        <div className="p-4 rounded-2xl bg-blue-500/10 dark:bg-blue-500/10 border border-blue-500/30 dark:border-blue-500/20 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-blue-800 dark:text-blue-300 uppercase tracking-wider">
-            <span className="flex items-center gap-1">
-              <DollarSign className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Total Pipeline</span>
+        <div className="p-3 sm:p-4 rounded-2xl bg-blue-500/10 dark:bg-blue-500/10 border border-blue-500/30 dark:border-blue-500/20 shadow-2xs min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] sm:text-xs font-bold text-blue-800 dark:text-blue-300 uppercase tracking-wide sm:tracking-wider">
+            <span className="flex items-center gap-1 min-w-0">
+              <DollarSign className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Total Pipeline</span>
             </span>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-200/60 dark:bg-blue-900/60 text-blue-900 dark:text-blue-200">
+            <span className="text-[9px] sm:text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-200/60 dark:bg-blue-900/60 text-blue-900 dark:text-blue-200 shrink-0">
               All Jobs
             </span>
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-white font-mono-numbers">
+          <div className="mt-2 text-base min-[420px]:text-lg sm:text-2xl xl:text-3xl font-extrabold text-neutral-900 dark:text-white font-mono-numbers tracking-tight leading-tight">
             {formatCurrency(summary.totalRevenueAllTime)}
           </div>
-          <div className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+          <div className="mt-1.5 text-[11px] sm:text-xs text-neutral-600 dark:text-neutral-400 leading-snug">
             Avg Job: <strong className="text-neutral-900 dark:text-white font-mono-numbers">{formatCurrency(summary.avgJobValue)}</strong>
           </div>
         </div>
 
         {/* KPI 4: Monthly Operational Run */}
-        <div className="p-4 rounded-2xl bg-purple-500/10 dark:bg-purple-500/10 border border-purple-500/30 dark:border-purple-500/20 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-purple-800 dark:text-purple-300 uppercase tracking-wider">
-            <span className="flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-              <span>This Month Total</span>
+        <div className="p-3 sm:p-4 rounded-2xl bg-purple-500/10 dark:bg-purple-500/10 border border-purple-500/30 dark:border-purple-500/20 shadow-2xs min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] sm:text-xs font-bold text-purple-800 dark:text-purple-300 uppercase tracking-wide sm:tracking-wider">
+            <span className="flex items-center gap-1 min-w-0">
+              <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+              <span className="truncate">This Month Total</span>
             </span>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-200/60 dark:bg-purple-900/60 text-purple-900 dark:text-purple-200">
+            <span className="text-[9px] sm:text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-200/60 dark:bg-purple-900/60 text-purple-900 dark:text-purple-200 shrink-0">
               Revenue
             </span>
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-white font-mono-numbers">
+          <div className="mt-2 text-base min-[420px]:text-lg sm:text-2xl xl:text-3xl font-extrabold text-neutral-900 dark:text-white font-mono-numbers tracking-tight leading-tight">
             {formatCurrency(summary.currentTotalRevenue)}
           </div>
-          <div className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400 flex items-center justify-between">
+          <div className="mt-1.5 text-[11px] sm:text-xs text-neutral-600 dark:text-neutral-400 flex items-center justify-between gap-1 leading-snug">
             <span>Includes recurring + one-offs</span>
-            <Sparkles className="w-3.5 h-3.5 text-purple-500" />
+            <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-500 shrink-0" />
           </div>
         </div>
 

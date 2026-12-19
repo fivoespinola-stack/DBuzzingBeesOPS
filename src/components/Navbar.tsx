@@ -77,9 +77,12 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'pay', label: 'Pay & Invoicing', icon: DollarSign },
   ];
 
-  // Cleaners are restricted from Cleaners management and Pay & Invoicing tabs
+  // Cleaners only have access to My Schedule (today's schedule + upcoming 2 weeks);
+  // Dashboard, Task List, Calendar, Cleaners management, and Pay & Invoicing are hidden.
   const navItems = isCleaner
-    ? allNavItems.filter((i) => i.id !== 'cleaners' && i.id !== 'pay')
+    ? [
+        { id: 'schedule', label: 'My Schedule', icon: Clock, badge: undefined },
+      ]
     : allNavItems;
 
   const isLowTime = timeLeftSeconds > 0 && timeLeftSeconds <= 300; // <= 5 mins
@@ -92,7 +95,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Brand Wordmark (Zone 1) */}
           <div className="flex items-center gap-3 shrink-0">
             <button 
-              onClick={() => setCurrentTab('dashboard')}
+              onClick={() => setCurrentTab(isCleaner ? 'schedule' : 'dashboard')}
               className="flex items-center gap-2.5 text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-lg p-1"
             >
               <div className="w-10 h-10 rounded-xl bg-[#FFB509] flex items-center justify-center shadow-xs text-neutral-950 font-bold group-hover:scale-105 transition-transform p-1">

@@ -69,6 +69,7 @@ interface SendConfirmationModalProps {
   currentUser: UserSession | null;
   onUpdateTask: (updatedTask: Task) => void;
   onBulkUpdateTasks?: (updatedTasks: Task[]) => void;
+  initialEditContact?: boolean;
 }
 
 export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
@@ -80,6 +81,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
   currentUser,
   onUpdateTask,
   onBulkUpdateTasks,
+  initialEditContact = false,
 }) => {
   const isBulk = Boolean(bulkTasks && bulkTasks.length > 0 && !task);
   const activeTaskList = isBulk ? bulkTasks : (task ? [task] : []);
@@ -105,6 +107,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Quick edit client contact
+  const [tempClientName, setTempClientName] = useState('');
   const [tempPhone, setTempPhone] = useState('');
   const [tempMessenger, setTempMessenger] = useState('');
   const [tempEmail, setTempEmail] = useState('');
@@ -113,12 +116,34 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
   // Bulk selection checkboxes
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
 
+  // Track modal open/task transitions so in-place task updates (like saving contacts)
+  // do not wipe out feedback banners or reset the composer state.
+  const prevIsOpenRef = React.useRef(false);
+  const prevTaskIdRef = React.useRef<string | null>(null);
+  const prevIsBulkRef = React.useRef(false);
+
   // Permissions check
   const isAuthorized = canSendConfirmation(currentUser?.role);
 
-  // Initialize modal state on open or task change
+  // Initialize modal state ONLY when opening or switching to a different task/mode
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      prevIsOpenRef.current = false;
+      prevTaskIdRef.current = null;
+      return;
+    }
+
+    const currentTaskId = activeTask ? activeTask.id : null;
+    const isOpening = !prevIsOpenRef.current;
+    const isTargetChanged = prevTaskIdRef.current !== currentTaskId || prevIsBulkRef.current !== isBulk;
+
+    if (!isOpening && !isTargetChanged) {
+      return;
+    }
+
+    prevIsOpenRef.current = true;
+    prevTaskIdRef.current = currentTaskId;
+    prevIsBulkRef.current = isBulk;
 
     const currentSettings = loadCompanySettings();
     setCompanySettings(currentSettings);
@@ -127,6 +152,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
     setActiveTab('composer');
 
     if (isBulk) {
+      setIsEditingContact(false);
       setSelectedTaskIds(bulkTasks.map((t) => t.id));
       if (bulkTasks[0]) {
         const generatedSubj = generateConfirmationSubject(bulkTasks[0], currentSettings);
@@ -136,10 +162,12 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
       }
       setSelectedChannel('email');
     } else if (activeTask) {
+      setTempClientName(activeTask.clientName || '');
       setTempPhone(activeTask.clientPhone || '');
       setTempMessenger(activeTask.clientMessenger || '');
       setTempEmail(activeTask.clientEmail || '');
-      
+      setIsEditingContact(Boolean(initialEditContact));
+
       const generatedSubj = generateConfirmationSubject(activeTask, currentSettings);
       const generated = generateConfirmationMessage(activeTask, cleaners, currentSettings);
       setSubjectText(generatedSubj);
@@ -160,7 +188,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
         setSelectedChannel('email');
       }
     }
-  }, [isOpen, task, bulkTasks, isBulk]);
+  }, [isOpen, activeTask, bulkTasks, isBulk, cleaners, initialEditContact]);
 
   if (!isOpen || activeTaskList.length === 0) return null;
 
@@ -197,15 +225,19 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
     const formattedPhone = formatAustralianPhoneNumber(tempPhone) || tempPhone.trim();
     const cleanEmail = tempEmail.trim();
     const cleanMessenger = tempMessenger.trim();
+    const cleanName = tempClientName.trim() || activeTask.clientName || '';
 
     const updated: Task = {
       ...activeTask,
+      clientName: cleanName,
       clientPhone: formattedPhone,
       clientMessenger: cleanMessenger,
       clientEmail: cleanEmail,
     };
 
     onUpdateTask(updated);
+    setMessageText(generateConfirmationMessage(updated, cleaners, companySettings));
+    setErrorMessage(null);
 
     // Save directly to Firestore as well
     saveTaskToFirestore(updated).catch((err) => {
@@ -220,7 +252,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
     }
 
     setSendSuccessMessage(
-      `Contact details saved for ${activeTask.clientName || 'Client'}! ${cleanEmail ? `Email: ${cleanEmail}` : ''} ${formattedPhone ? `· Phone: ${formattedPhone}` : ''}`
+      `Contact details saved for ${cleanName || 'Client'}!${cleanEmail ? ` Email: ${cleanEmail}` : ''}${formattedPhone ? ` · Phone: ${formattedPhone}` : ''}`
     );
     setIsEditingContact(false);
   };
@@ -544,17 +576,18 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          setTempClientName(activeTask.clientName || '');
                           setTempEmail(activeTask.clientEmail || '');
                           setTempPhone(activeTask.clientPhone || '');
                           setTempMessenger(activeTask.clientMessenger || '');
                           setIsEditingContact(!isEditingContact);
                         }}
-                        className={`p-1.5 text-xs rounded-lg border transition-colors flex items-center gap-1 ${
+                        className={`p-1.5 text-xs rounded-lg border transition-colors flex items-center gap-1 cursor-pointer ${
                           isEditingContact
                             ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-400'
                             : 'border-neutral-200 dark:border-neutral-700 hover:bg-white dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
                         }`}
-                        title="Edit contact email, phone or messenger"
+                        title="Edit client name, email, phone or messenger"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span className="hidden sm:inline">Edit Contact</span>
@@ -562,7 +595,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Quick Contact Editor Row (as in image) */}
+                  {/* Quick Contact Editor Row */}
                   {isEditingContact && (
                     <div className="mt-3 p-3.5 bg-white dark:bg-neutral-900 rounded-lg border border-amber-500/80 dark:border-amber-500/80 space-y-3 animate-in fade-in duration-150 shadow-xs">
                       <div className="flex items-center justify-between">
@@ -570,13 +603,25 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
                           Update Client Communication Contacts
                         </span>
                         <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                          Saves to client profile & schedules
+                          Saves to client profile &amp; schedules
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         <div>
                           <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">
-                            CLIENT EMAIL (FREE PRIMARY CHANNEL)
+                            CLIENT NAME
+                          </label>
+                          <input
+                            type="text"
+                            value={tempClientName}
+                            onChange={(e) => setTempClientName(e.target.value)}
+                            placeholder="e.g. Elena Rostova"
+                            className="w-full mt-1 px-3 py-1.5 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-1 focus:ring-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">
+                            CLIENT EMAIL (FREE PRIMARY)
                           </label>
                           <input
                             type="email"
@@ -588,7 +633,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
                         </div>
                         <div>
                           <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">
-                            MOBILE (WHATSAPP & SMS)
+                            MOBILE (WHATSAPP &amp; SMS)
                           </label>
                           <input
                             type="text"
@@ -615,14 +660,14 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsEditingContact(false)}
-                          className="px-3 py-1 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                          className="px-3 py-1 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
                         >
                           Cancel
                         </button>
                         <button
                           type="button"
                           onClick={handleSaveQuickContact}
-                          className="px-4 py-1 text-xs font-bold rounded-lg bg-[#FFB509] text-neutral-950 hover:bg-[#EAA300] transition-colors shadow-xs"
+                          className="px-4 py-1 text-xs font-bold rounded-lg bg-[#FFB509] text-neutral-950 hover:bg-[#EAA300] transition-colors shadow-xs cursor-pointer"
                         >
                           Save Contacts
                         </button>
@@ -1022,7 +1067,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
                           🐝
                         </div>
                         <h3 className="font-extrabold text-lg tracking-tight">DBuzzingBees</h3>
-                        <p className="text-xs font-semibold text-neutral-800">Cleaning Service Booking Confirmed</p>
+                        <p className="text-xs font-semibold text-neutral-800">Upcoming Schedule Confirmation</p>
                       </div>
 
                       {/* Email Card Content */}
@@ -1031,11 +1076,11 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
                           Hello {activeTask.clientName || 'Valued Client'},
                         </p>
                         <p className="text-neutral-600 dark:text-neutral-400">
-                          Thank you for booking with DBuzzingBees.
+                          Here are the details of your upcoming cleaning service schedule with DBuzzingBees:
                         </p>
-                        <p className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                        <p className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>Your cleaning service has been confirmed.</span>
+                          <span>Please reply with &quot;YES&quot; to confirm your schedule.</span>
                         </p>
 
                         {/* Details Table */}
@@ -1063,7 +1108,7 @@ export const SendConfirmationModal: React.FC<SendConfirmationModalProps> = ({
                         </div>
 
                         <p className="text-neutral-500 dark:text-neutral-400">
-                          If you need to reschedule or have any questions, please contact us.
+                          If you have any changes in schedule, please contact us.
                         </p>
 
                         {/* Interactive Buttons (Required by brief) */}

@@ -1,6 +1,6 @@
 import { Task, Cleaner, UserSession, CleanerWeeklyPaymentRecord, PaymentTerm, StaffUser, StaffRole, CompanySettings } from '../types';
-import { isWeekend, adjustDateStringToWeekday, toLocalDateString } from '../utils/formatters';
-import { DEFAULT_COMPANY_SETTINGS } from '../utils/confirmationHelpers';
+import { toLocalDateString } from '../utils/formatters';
+import { DEFAULT_COMPANY_SETTINGS, DEFAULT_CONFIRMATION_SUBJECT, DEFAULT_CONFIRMATION_TEMPLATE } from '../utils/confirmationHelpers';
 
 import { 
   fetchTasksFromFirestore, 
@@ -92,15 +92,9 @@ export const loadTasks = (): Task[] => {
         (t.frequency && t.frequency !== 'one-off' && t.frequency !== 'flexible' && t.frequency !== 'others')
       );
 
-      // 4. Weekend enforcement: Recurring client tasks must never fall on Saturday or Sunday
-      let adjustedDate = t.date;
-      if (isRecurring && isWeekend(adjustedDate)) {
-        adjustedDate = adjustDateStringToWeekday(adjustedDate, false);
-      }
-
       return {
         ...t,
-        date: adjustedDate,
+        date: t.date,
         clientPhone: t.clientPhone || '',
         payType: restoredPayType,
         paymentTerm,
@@ -369,7 +363,15 @@ export const loadCompanySettings = (): CompanySettings => {
   try {
     const raw = localStorage.getItem(COMPANY_SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_COMPANY_SETTINGS;
-    return { ...DEFAULT_COMPANY_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    const merged: CompanySettings = { ...DEFAULT_COMPANY_SETTINGS, ...parsed };
+    if (merged.confirmationSubjectTemplate === 'Cleaning Service Booking Confirmed') {
+      merged.confirmationSubjectTemplate = DEFAULT_CONFIRMATION_SUBJECT;
+    }
+    if (merged.confirmationMessageTemplate?.includes('Your cleaning service has been confirmed.')) {
+      merged.confirmationMessageTemplate = DEFAULT_CONFIRMATION_TEMPLATE;
+    }
+    return merged;
   } catch (err) {
     console.error('Failed to load company settings', err);
     return DEFAULT_COMPANY_SETTINGS;

@@ -11,9 +11,12 @@ import {
   CheckCircle, 
   X, 
   Calendar,
-  AlertTriangle
+  AlertTriangle,
+  Briefcase,
+  Banknote,
+  FileCheck2
 } from 'lucide-react';
-import { Cleaner, Task } from '../types';
+import { Cleaner, CleanerEmploymentType, Task } from '../types';
 import { formatCurrency, getCleanerTaskHours } from '../utils/formatters';
 
 interface CleanerManagementViewProps {
@@ -41,7 +44,9 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [hourlyRate, setHourlyRate] = useState<number>(28.0);
-  const [specialTaskPayPerWeek, setSpecialTaskPayPerWeek] = useState<number>(0);
+  const [specialTaskPayInput, setSpecialTaskPayInput] = useState<string>('0');
+  const [employmentType, setEmploymentType] = useState<CleanerEmploymentType>('contractor');
+  const [abn, setAbn] = useState('');
   const [status, setStatus] = useState<'active' | 'inactive'>('active');
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -52,7 +57,9 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
     setPhone('');
     setEmail('');
     setHourlyRate(28.0);
-    setSpecialTaskPayPerWeek(0);
+    setSpecialTaskPayInput('0');
+    setEmploymentType('contractor');
+    setAbn('');
     setStatus('active');
     setNotes('');
     setErrors({});
@@ -65,7 +72,9 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
     setPhone(cleaner.phone || '');
     setEmail(cleaner.email || '');
     setHourlyRate(cleaner.hourlyRate || 28.0);
-    setSpecialTaskPayPerWeek(cleaner.specialTaskPayPerWeek || 0);
+    setSpecialTaskPayInput(String(cleaner.specialTaskPayPerWeek ?? 0));
+    setEmploymentType(cleaner.employmentType || (cleaner.abn ? 'contractor' : 'cash_on_hand'));
+    setAbn(cleaner.abn || '');
     setStatus(cleaner.status || 'active');
     setNotes(cleaner.notes || '');
     setErrors({});
@@ -74,10 +83,16 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedSpecialPay = specialTaskPayInput.trim() === '' || specialTaskPayInput.trim() === '.'
+      ? 0
+      : parseFloat(specialTaskPayInput);
     const newErrors: Record<string, string> = {};
     if (!name.trim()) newErrors.name = 'Cleaner name is required.';
     if (hourlyRate <= 0) newErrors.hourlyRate = 'Hourly rate must be greater than 0.';
-    if (specialTaskPayPerWeek < 0) newErrors.specialTaskPay = 'Special task pay cannot be negative.';
+    if (isNaN(parsedSpecialPay) || parsedSpecialPay < 0) newErrors.specialTaskPay = 'Special task pay cannot be negative.';
+    if (employmentType === 'contractor' && !abn.trim()) {
+      newErrors.abn = 'ABN number is required for contractor cleaners.';
+    }
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
@@ -90,7 +105,12 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
       phone: phone.trim(),
       email: email.trim(),
       hourlyRate,
-      specialTaskPayPerWeek,
+      specialTaskPayPerWeek: parsedSpecialPay,
+      employmentType,
+      abn: employmentType === 'contractor' ? abn.trim() : '',
+      ...(editingCleaner?.weeklySpecialTaskOverrides
+        ? { weeklySpecialTaskOverrides: editingCleaner.weeklySpecialTaskOverrides }
+        : {}),
       status,
       notes: notes.trim(),
     };
@@ -168,8 +188,8 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
                   </div>
                 </div>
 
-                {/* Contact info */}
-                <div className="mt-4 space-y-1 text-xs text-neutral-600 dark:text-neutral-300">
+                {/* Contact & Engagement Info */}
+                <div className="mt-4 space-y-1.5 text-xs text-neutral-600 dark:text-neutral-300">
                   {cleaner.phone && (
                     <div className="flex items-center gap-2">
                       <Phone className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
@@ -182,6 +202,19 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
                       <span className="truncate">{cleaner.email}</span>
                     </div>
                   )}
+                  {cleaner.employmentType === 'contractor' ? (
+                    <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300 font-medium">
+                      <Briefcase className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                      <span>
+                        Contractor{cleaner.abn ? ` · ABN: ${cleaner.abn}` : ''}
+                      </span>
+                    </div>
+                  ) : cleaner.employmentType === 'cash_on_hand' ? (
+                    <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-medium">
+                      <Banknote className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span>Cash on Hand</span>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Rates Row */}
@@ -236,8 +269,8 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
       {/* Add / Edit Cleaner Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-neutral-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl max-w-md w-full border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between bg-neutral-50 dark:bg-neutral-800/50">
+          <div className="bg-white dark:bg-neutral-900 rounded-2xl max-w-md w-full border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between bg-neutral-50 dark:bg-neutral-800/50 shrink-0">
               <h2 className="text-base font-bold text-neutral-900 dark:text-white">
                 {editingCleaner ? 'Edit Cleaner Details' : 'Add New Cleaner'}
               </h2>
@@ -249,7 +282,7 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300 mb-1">
                   Full Name *
@@ -314,15 +347,94 @@ export const CleanerManagementView: React.FC<CleanerManagementViewProps> = ({
                     Special Task Pay/Wk ($)
                   </label>
                   <input
-                    type="number"
-                    step="1"
-                    min="0"
-                    value={specialTaskPayPerWeek}
-                    onChange={(e) => setSpecialTaskPayPerWeek(parseFloat(e.target.value) || 0)}
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={specialTaskPayInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                        setSpecialTaskPayInput(val);
+                      }
+                    }}
+                    onBlur={() => {
+                      if (specialTaskPayInput.trim() === '' || specialTaskPayInput === '.' || isNaN(parseFloat(specialTaskPayInput))) {
+                        setSpecialTaskPayInput('0');
+                      }
+                    }}
                     className="w-full px-3 py-1.5 text-sm bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FFB509] text-neutral-900 dark:text-white font-mono"
                   />
                   {errors.specialTaskPay && <p className="mt-1 text-xs text-red-500">{errors.specialTaskPay}</p>}
                 </div>
+              </div>
+
+              {/* Engagement Type & Conditional ABN */}
+              <div className="p-3.5 bg-neutral-50 dark:bg-neutral-800/40 rounded-xl border border-neutral-200 dark:border-neutral-800 space-y-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300 mb-2">
+                    Cleaner Engagement Type *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmploymentType('contractor');
+                        setErrors((prev) => ({ ...prev, abn: '' }));
+                      }}
+                      className={`flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-colors cursor-pointer ${
+                        employmentType === 'contractor'
+                          ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-[#FFB509] dark:text-neutral-950 dark:border-[#FFB509] shadow-xs'
+                          : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
+                      <span>Contractor</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmploymentType('cash_on_hand');
+                        setAbn('');
+                        setErrors((prev) => ({ ...prev, abn: '' }));
+                      }}
+                      className={`flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-colors cursor-pointer ${
+                        employmentType === 'cash_on_hand'
+                          ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-[#FFB509] dark:text-neutral-950 dark:border-[#FFB509] shadow-xs'
+                          : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                      }`}
+                    >
+                      <Banknote className="w-3.5 h-3.5" />
+                      <span>Cash on Hand</span>
+                    </button>
+                  </div>
+                </div>
+
+                {employmentType === 'contractor' ? (
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300 mb-1">
+                      ABN Number *
+                    </label>
+                    <div className="relative">
+                      <FileCheck2 className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. 51 824 753 556"
+                        value={abn}
+                        onChange={(e) => {
+                          setAbn(e.target.value);
+                          if (errors.abn) setErrors((prev) => ({ ...prev, abn: '' }));
+                        }}
+                        className="w-full pl-9 pr-3.5 py-2 text-sm bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FFB509] text-neutral-900 dark:text-white font-mono"
+                      />
+                    </div>
+                    {errors.abn && <p className="mt-1 text-xs text-red-500">{errors.abn}</p>}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Cash on Hand selected — no ABN required.
+                  </p>
+                )}
               </div>
 
               <div>

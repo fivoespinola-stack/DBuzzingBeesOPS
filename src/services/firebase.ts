@@ -88,6 +88,7 @@ export async function saveTaskToFirestore(task: Task): Promise<void> {
   try {
     const docRef = doc(db, TASKS_COLLECTION, task.id);
     await setDoc(docRef, JSON.parse(JSON.stringify(task)), { merge: true });
+    taskChecksumCache.set(task.id, getTaskChecksum(task));
   } catch (err) {
     console.error(`Error saving task ${task.id} to Firestore:`, err);
     throw err;
@@ -147,8 +148,29 @@ export async function deleteTaskFromFirestore(taskId: string): Promise<void> {
   try {
     const docRef = doc(db, TASKS_COLLECTION, taskId);
     await deleteDoc(docRef);
+    taskChecksumCache.delete(taskId);
   } catch (err) {
     console.error(`Error deleting task ${taskId} from Firestore:`, err);
+    throw err;
+  }
+}
+
+export async function deleteTasksBatchFromFirestore(taskIds: string[]): Promise<void> {
+  if (!taskIds || taskIds.length === 0) return;
+  try {
+    const chunkSize = 450;
+    for (let i = 0; i < taskIds.length; i += chunkSize) {
+      const chunk = taskIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      chunk.forEach((id) => {
+        const docRef = doc(db, TASKS_COLLECTION, id);
+        batch.delete(docRef);
+      });
+      await batch.commit();
+      chunk.forEach((id) => taskChecksumCache.delete(id));
+    }
+  } catch (err) {
+    console.error('Error batch deleting tasks from Firestore:', err);
     throw err;
   }
 }
@@ -157,11 +179,17 @@ export async function clearAllTasksInFirestore(): Promise<void> {
   try {
     const colRef = collection(db, TASKS_COLLECTION);
     const snap = await getDocs(colRef);
-    const batch = writeBatch(db);
-    snap.forEach((d) => {
-      batch.delete(d.ref);
-    });
-    await batch.commit();
+    const docs = snap.docs;
+    const chunkSize = 450;
+    for (let i = 0; i < docs.length; i += chunkSize) {
+      const chunk = docs.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      chunk.forEach((d) => {
+        batch.delete(d.ref);
+      });
+      await batch.commit();
+    }
+    taskChecksumCache.clear();
   } catch (err) {
     console.error('Error clearing tasks in Firestore:', err);
     throw err;

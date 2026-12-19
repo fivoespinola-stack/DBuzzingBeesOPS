@@ -28,7 +28,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { Task, Cleaner, ConfirmationStatus } from '../types';
-import { formatCurrency, formatDate, formatTime12h, formatFrequency, isRecurringFrequency, isWeekend, toLocalDateString } from '../utils/formatters';
+import { formatCurrency, formatDate, formatTime12h, formatFrequency, isRecurringFrequency, isWeekend, toLocalDateString, getCleanerTaskHours } from '../utils/formatters';
 import { getConfirmationStatusMeta } from '../utils/confirmationHelpers';
 import { SensitiveAccessMask } from './SensitiveAccessMask';
 
@@ -38,6 +38,7 @@ interface TaskListViewProps {
   onToggleComplete: (taskId: string) => void;
   onEditTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => void;
+  onDeleteMultipleTasks?: (taskIds: string[]) => void;
   onDuplicateTask: (task: Task) => void;
   onAddNewTask: () => void;
   onExportTasks: (tasksToExport: Task[]) => void;
@@ -45,7 +46,7 @@ interface TaskListViewProps {
   onBulkSendConfirmation?: (tasks: Task[]) => void;
   onApproveBooking?: (task: Task) => void;
   onRetryEmail?: (task: Task) => void;
-  onOpenCustomizeConfirmation?: (task: Task) => void;
+  onOpenCustomizeConfirmation?: (task: Task, openEditContact?: boolean) => void;
   userRole?: string;
 }
 
@@ -55,6 +56,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   onToggleComplete,
   onEditTask,
   onDeleteTask,
+  onDeleteMultipleTasks,
   onDuplicateTask,
   onAddNewTask,
   onExportTasks,
@@ -87,8 +89,8 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   const [pageSize, setPageSize] = useState<number>(20);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
-  const [copiedClientId, setCopiedClientId] = useState<string | null>(null);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const getCleanerName = (id: string) => cleaners.find((c) => c.id === id)?.name || id;
 
@@ -116,19 +118,6 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
       .map(([name, number]) => ({ name, number }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [tasks]);
-
-  const handleCopyClient = (t: Task) => {
-    const parts = [
-      t.clientNumber ? `Client #: ${t.clientNumber}` : null,
-      `Client: ${t.clientName || 'N/A'}`,
-      t.clientPhone ? `Phone: ${t.clientPhone}` : null,
-      t.clientEmail ? `Email: ${t.clientEmail}` : null,
-      `Address: ${t.address}`,
-    ].filter(Boolean);
-    navigator.clipboard.writeText(parts.join('\n'));
-    setCopiedClientId(t.id);
-    setTimeout(() => setCopiedClientId(null), 2000);
-  };
 
   // Filtered Tasks
   const filteredTasks = useMemo(() => {
@@ -270,17 +259,17 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            onClick={() => onExportTasks(filteredTasks)}
-            title="Export currently filtered tasks to Excel (.xlsx)"
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 transition-colors"
-          >
-            <Download className="w-4 h-4 text-neutral-500" />
-            <span>Export ({filteredTasks.length})</span>
-          </button>
+        {!isCleaner && (
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              onClick={() => onExportTasks(filteredTasks)}
+              title="Export currently filtered tasks to Excel (.xlsx)"
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 transition-colors"
+            >
+              <Download className="w-4 h-4 text-neutral-500" />
+              <span>Export ({filteredTasks.length})</span>
+            </button>
 
-          {!isCleaner && (
             <button
               onClick={onAddNewTask}
               className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-[#FFB509] hover:bg-[#EAA300] text-neutral-950 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-[#FFB509]"
@@ -288,8 +277,8 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
               <Plus className="w-4 h-4" />
               <span>Add Task</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Filter Bar */}
@@ -623,17 +612,25 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
         )}
       </div>
 
-      {/* Bulk Selection Bar with 1-Click Direct Send */}
-      {selectedTaskIds.length > 0 && (
+      {/* Bulk Selection Bar with 1-Click Direct Send & Bulk Delete (Admin/Manager only) */}
+      {selectedTaskIds.length > 0 && !isCleaner && (
         <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 p-3 sm:px-4 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xs animate-in fade-in duration-200">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="w-2.5 h-2.5 rounded-full bg-[#FFB509] animate-pulse" />
             <span className="text-xs font-bold text-neutral-900 dark:text-white">
-              {selectedTaskIds.length} tasks selected
+              {selectedTaskIds.length} {selectedTaskIds.length === 1 ? 'task' : 'tasks'} selected
             </span>
             <span className="text-xs text-neutral-500">
               ({tasks.filter((t) => selectedTaskIds.includes(t.id) && t.confirmationStatus !== 'sent').length} unconfirmed)
             </span>
+            {filteredTasks.length > selectedTaskIds.length && (
+              <button
+                onClick={() => setSelectedTaskIds(filteredTasks.map((t) => t.id))}
+                className="text-xs font-bold text-amber-700 dark:text-amber-300 hover:underline ml-1"
+              >
+                Select all {filteredTasks.length} filtered
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {onBulkSendConfirmation && (
@@ -659,6 +656,16 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
               <Download className="w-3.5 h-3.5 text-neutral-500" />
               <span>Export Selected</span>
             </button>
+            {onDeleteMultipleTasks && (
+              <button
+                onClick={() => setConfirmBulkDelete(true)}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer"
+                title="Delete all selected tasks"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Selected ({selectedTaskIds.length})</span>
+              </button>
+            )}
             <button
               onClick={() => setSelectedTaskIds([])}
               className="px-2.5 py-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
@@ -677,7 +684,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
             No cleaning tasks matched your filters
           </h3>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Try resetting your search query or schedule a new task.
+            {isCleaner ? 'Try resetting your search or filters.' : 'Try resetting your search query or schedule a new task.'}
           </p>
           <div className="mt-4 flex justify-center gap-3">
             {hasActiveFilters && (
@@ -688,12 +695,14 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                 Reset Filters
               </button>
             )}
-            <button
-              onClick={onAddNewTask}
-              className="px-4 py-1.5 text-xs font-bold rounded-xl bg-[#FFB509] text-neutral-950"
-            >
-              Create New Task
-            </button>
+            {!isCleaner && (
+              <button
+                onClick={onAddNewTask}
+                className="px-4 py-1.5 text-xs font-bold rounded-xl bg-[#FFB509] text-neutral-950"
+              >
+                Create New Task
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -703,24 +712,28 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-neutral-50 dark:bg-neutral-800/70 border-b border-neutral-200 dark:border-neutral-800 text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
                 <tr>
-                  <th className="py-3.5 px-3 xl:px-4 w-10 text-center">
-                    <input
-                      type="checkbox"
-                      checked={paginatedTasks.length > 0 && paginatedTasks.every((t) => selectedTaskIds.includes(t.id))}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          const pageIds = paginatedTasks.map((t) => t.id);
-                          setSelectedTaskIds(Array.from(new Set([...selectedTaskIds, ...pageIds])));
-                        } else {
-                          const pageIds = new Set(paginatedTasks.map((t) => t.id));
-                          setSelectedTaskIds(selectedTaskIds.filter((id) => !pageIds.has(id)));
-                        }
-                      }}
-                      className="rounded text-[#FFB509] focus:ring-[#FFB509]"
-                      title="Select all on this page for bulk actions"
-                    />
+                  {!isCleaner && (
+                    <th className="py-3.5 px-3 xl:px-4 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={paginatedTasks.length > 0 && paginatedTasks.every((t) => selectedTaskIds.includes(t.id))}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            const pageIds = paginatedTasks.map((t) => t.id);
+                            setSelectedTaskIds(Array.from(new Set([...selectedTaskIds, ...pageIds])));
+                          } else {
+                            const pageIds = new Set(paginatedTasks.map((t) => t.id));
+                            setSelectedTaskIds(selectedTaskIds.filter((id) => !pageIds.has(id)));
+                          }
+                        }}
+                        className="rounded text-[#FFB509] focus:ring-[#FFB509]"
+                        title="Select all on this page for bulk actions"
+                      />
+                    </th>
+                  )}
+                  <th className="py-3.5 px-3 xl:px-4 whitespace-nowrap text-left">
+                    {!isCleaner ? 'Done & Actions' : 'Done'}
                   </th>
-                  <th className="py-3.5 px-3 xl:px-4 w-12 text-center">Done</th>
                   <th 
                     onClick={() => {
                       setDateSortOrder((prev) => prev === 'newest' ? 'oldest' : 'newest');
@@ -747,12 +760,13 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                   <th className="py-3.5 px-3 xl:px-4 whitespace-nowrap">Invoice #</th>
                   <th className="py-3.5 px-3 xl:px-4 min-w-[130px]">Cleaners</th>
                   <th className="py-3.5 px-3 xl:px-4 whitespace-nowrap">Freq</th>
-                  <th className="py-3.5 px-3 xl:px-4 text-right w-28 whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
                 {paginatedTasks.map((task) => {
                   const cleanerNames = task.assignedCleanerIds.map(getCleanerName).join(', ');
+                  const cleanerCount = Math.max(1, task.assignedCleanerIds?.length || 1);
+                  const perCleanerHours = Number(getCleanerTaskHours(task).toFixed(2));
                   return (
                     <tr
                       key={task.id}
@@ -761,31 +775,62 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                       }`}
                     >
                       {/* Bulk Select Checkbox */}
-                      <td className="py-3 px-3 xl:px-4 text-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedTaskIds.includes(task.id)}
-                          onChange={(e) => {
-                            if (e.target.checked) setSelectedTaskIds([...selectedTaskIds, task.id]);
-                            else setSelectedTaskIds(selectedTaskIds.filter((id) => id !== task.id));
-                          }}
-                          className="rounded text-[#FFB509] focus:ring-[#FFB509]"
-                        />
-                      </td>
+                      {!isCleaner && (
+                        <td className="py-3 px-3 xl:px-4 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedTaskIds.includes(task.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) setSelectedTaskIds([...selectedTaskIds, task.id]);
+                              else setSelectedTaskIds(selectedTaskIds.filter((id) => id !== task.id));
+                            }}
+                            className="rounded text-[#FFB509] focus:ring-[#FFB509]"
+                          />
+                        </td>
+                      )}
 
-                      {/* Mark Complete Checkbox */}
-                      <td className="py-3 px-3 xl:px-4 text-center">
-                        <button
-                          onClick={() => onToggleComplete(task.id)}
-                          className="focus:outline-none p-1 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                          title={task.completed ? 'Mark as Pending' : 'Mark as Completed'}
-                        >
-                          {task.completed ? (
-                            <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                          ) : (
-                            <Circle className="w-4 h-4 text-neutral-400 hover:text-amber-500" />
+                      {/* Mark Complete & Row Actions (Merged Column) */}
+                      <td className="py-3 px-3 xl:px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => onToggleComplete(task.id)}
+                            className="focus:outline-none p-1 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                            title={task.completed ? 'Mark as Pending' : 'Mark as Completed'}
+                          >
+                            {task.completed ? (
+                              <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <Circle className="w-4 h-4 text-neutral-400 hover:text-amber-500" />
+                            )}
+                          </button>
+
+                          {!isCleaner && (
+                            <>
+                              <span className="h-3.5 w-px bg-neutral-200 dark:bg-neutral-700 mx-0.5" aria-hidden="true" />
+                              <button
+                                onClick={() => onDuplicateTask(task)}
+                                title="Duplicate task"
+                                className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => onEditTask(task)}
+                                title="Edit task"
+                                className="p-1 text-neutral-400 hover:text-amber-600 dark:hover:text-amber-400 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setTaskToDelete(task)}
+                                title="Delete task"
+                                className="p-1 text-neutral-400 hover:text-red-600 dark:hover:text-red-400 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           )}
-                        </button>
+                        </div>
                       </td>
 
                       {/* Date & Time */}
@@ -795,9 +840,9 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                           {isWeekend(task.date) && (
                             <span
                               className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800"
-                              title="Weekend: Special task slot"
+                              title="Weekend schedule"
                             >
-                              Special
+                              Weekend
                             </span>
                           )}
                           {isRecurringFrequency(task.frequency) && (
@@ -843,24 +888,6 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                                 <Filter className="w-2.5 h-2.5" />
                                 <span>Filter</span>
                               </button>
-                              <button
-                                onClick={() => handleCopyClient(task)}
-                                className="p-1 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 transition-colors"
-                                title="Copy client info to clipboard"
-                              >
-                                {copiedClientId === task.id ? (
-                                  <Check className="w-3 h-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                              </button>
-                              <button
-                                onClick={() => onOpenCustomizeConfirmation?.(task)}
-                                className="p-1 rounded text-neutral-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 transition-colors"
-                                title="Edit client contacts (Email, Phone, Messenger)"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                              </button>
                             </div>
                           )}
                         </div>
@@ -894,90 +921,104 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
 
                       {/* Confirmation Status & 1-Click Send Action */}
                       <td className="py-3 px-3 xl:px-4 whitespace-nowrap">
-                        <div className="flex flex-col items-start gap-1.5">
-                          {/* Approval Row */}
-                          <div className="flex items-center gap-1.5">
-                            {!task.isApproved ? (
-                              <button
-                                onClick={() => onApproveBooking && onApproveBooking(task)}
-                                title="Approve booking (Marks booking as verified by Admin; no automatic email is sent)"
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 transition-colors shadow-2xs"
+                        {isCleaner ? (
+                          (() => {
+                            const meta = getConfirmationStatusMeta(task.confirmationStatus);
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${meta.bgClass} ${meta.textClass} ${meta.borderClass}`}
                               >
-                                <ShieldCheck className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                                <span>Approve Booking</span>
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() => onApproveBooking && onApproveBooking(task)}
-                                className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100/60 transition-colors"
-                                title={`Approved by ${task.approvedBy || 'Admin'}. Click to toggle approval.`}
-                              >
-                                <Check className="w-3 h-3 text-emerald-600" />
-                                <span>Approved</span>
-                              </button>
-                            )}
+                                <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                                <span>{meta.label}</span>
+                              </span>
+                            );
+                          })()
+                        ) : (
+                          <div className="flex flex-col items-start gap-1.5">
+                            {/* Approval Row */}
+                            <div className="flex items-center gap-1.5">
+                              {!task.isApproved ? (
+                                <button
+                                  onClick={() => onApproveBooking && onApproveBooking(task)}
+                                  title="Approve booking (Marks booking as verified by Admin; no automatic email is sent)"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 transition-colors shadow-2xs"
+                                >
+                                  <ShieldCheck className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                                  <span>Approve Booking</span>
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => onApproveBooking && onApproveBooking(task)}
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100/60 transition-colors"
+                                  title={`Approved by ${task.approvedBy || 'Admin'}. Click to toggle approval.`}
+                                >
+                                  <Check className="w-3 h-3 text-emerald-600" />
+                                  <span>Approved</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {/* 1-Click Send Button & Status */}
+                            <div className="flex items-center gap-1.5">
+                              {(!task.confirmationStatus || task.confirmationStatus === 'not_sent') ? (
+                                <button
+                                  onClick={() => onSendConfirmation(task)}
+                                  title="Direct 1-Click Send Confirmation via Email First (Free). Zero popups."
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-all active:scale-95"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  <span>1-Click Send</span>
+                                </button>
+                              ) : (
+                                (() => {
+                                  const meta = getConfirmationStatusMeta(task.confirmationStatus);
+                                  return (
+                                    <span
+                                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${meta.bgClass} ${meta.textClass} ${meta.borderClass}`}
+                                    >
+                                      <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                                      <span>{meta.label}</span>
+                                    </span>
+                                  );
+                                })()
+                              )}
+
+                              {/* Resend 1-Click button if already sent */}
+                              {task.confirmationStatus === 'sent' && (
+                                <button
+                                  onClick={() => onSendConfirmation(task)}
+                                  title="1-Click Re-send Confirmation Email (Free)"
+                                  className="p-1 rounded-md text-neutral-400 hover:text-emerald-600 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              )}
+
+                              {/* Retry Action if Email failed */}
+                              {(task.confirmationStatus === 'failed' || task.confirmationDeliveryStatus === 'failed') && (
+                                <button
+                                  onClick={() => onRetryEmail ? onRetryEmail(task) : onSendConfirmation(task)}
+                                  title="Email delivery failed. 1-Click retry sending confirmation email."
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 hover:bg-rose-200 transition-colors shadow-2xs"
+                                >
+                                  <RotateCcw className="w-2.5 h-2.5 text-rose-600" />
+                                  <span>Retry</span>
+                                </button>
+                              )}
+
+                              {/* Optional Customize / Preview Icon Button */}
+                              {onOpenCustomizeConfirmation && (
+                                <button
+                                  onClick={() => onOpenCustomizeConfirmation(task)}
+                                  title="Preview template / view confirmation logs"
+                                  className="p-1 rounded-md text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
                           </div>
-
-                          {/* 1-Click Send Button & Status */}
-                          <div className="flex items-center gap-1.5">
-                            {(!task.confirmationStatus || task.confirmationStatus === 'not_sent') ? (
-                              <button
-                                onClick={() => onSendConfirmation(task)}
-                                title="Direct 1-Click Send Confirmation via Email First (Free). Zero popups."
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-all active:scale-95"
-                              >
-                                <Send className="w-3 h-3" />
-                                <span>1-Click Send</span>
-                              </button>
-                            ) : (
-                              (() => {
-                                const meta = getConfirmationStatusMeta(task.confirmationStatus);
-                                return (
-                                  <span
-                                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${meta.bgClass} ${meta.textClass} ${meta.borderClass}`}
-                                  >
-                                    <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-                                    <span>{meta.label}</span>
-                                  </span>
-                                );
-                              })()
-                            )}
-
-                            {/* Resend 1-Click button if already sent */}
-                            {task.confirmationStatus === 'sent' && (
-                              <button
-                                onClick={() => onSendConfirmation(task)}
-                                title="1-Click Re-send Confirmation Email (Free)"
-                                className="p-1 rounded-md text-neutral-400 hover:text-emerald-600 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                              >
-                                <RotateCcw className="w-3 h-3" />
-                              </button>
-                            )}
-
-                            {/* Retry Action if Email failed */}
-                            {(task.confirmationStatus === 'failed' || task.confirmationDeliveryStatus === 'failed') && (
-                              <button
-                                onClick={() => onRetryEmail ? onRetryEmail(task) : onSendConfirmation(task)}
-                                title="Email delivery failed. 1-Click retry sending confirmation email."
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 hover:bg-rose-200 transition-colors shadow-2xs"
-                              >
-                                <RotateCcw className="w-2.5 h-2.5 text-rose-600" />
-                                <span>Retry</span>
-                              </button>
-                            )}
-
-                            {/* Optional Customize / Preview Icon Button */}
-                            {onOpenCustomizeConfirmation && (
-                              <button
-                                onClick={() => onOpenCustomizeConfirmation(task)}
-                                title="Preview template / view confirmation logs"
-                                className="p-1 rounded-md text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                        )}
                       </td>
 
                       {/* Job & Address */}
@@ -996,9 +1037,17 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                         )}
                       </td>
 
-                      {/* Fix Hours */}
-                      <td className="py-3 px-3 xl:px-4 text-right font-mono-numbers font-semibold text-neutral-900 dark:text-white whitespace-nowrap">
-                        {task.fixHour.toFixed(1)} h
+                      {/* Fix Hours & Per Cleaner */}
+                      <td
+                        className="py-3 px-3 xl:px-4 text-right font-mono-numbers whitespace-nowrap"
+                        title={`${task.fixHour.toFixed(1)} h total ÷ ${cleanerCount} cleaner${cleanerCount > 1 ? 's' : ''} = ${perCleanerHours} h/cleaner`}
+                      >
+                        <div className="font-semibold text-neutral-900 dark:text-white">
+                          {task.fixHour.toFixed(1)} h
+                        </div>
+                        <div className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                          {perCleanerHours} h/cleaner
+                        </div>
                       </td>
 
                       {/* Client Rate & Total (Confidential to Cleaner Staff) */}
@@ -1066,44 +1115,6 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                       <td className="py-3 px-3 xl:px-4 whitespace-nowrap text-neutral-600 dark:text-neutral-400">
                         {formatFrequency(task.frequency)}
                       </td>
-
-                      {/* Actions */}
-                      <td className="py-3 px-3 xl:px-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => onSendConfirmation(task)}
-                            title="Send Booking Confirmation (WhatsApp, Messenger, SMS)"
-                            className="p-1.5 text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
-                          >
-                            <Send className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          </button>
-                          {!isCleaner && (
-                            <>
-                              <button
-                                onClick={() => onDuplicateTask(task)}
-                                title="Duplicate task"
-                                className="p-1.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => onEditTask(task)}
-                                title="Edit task"
-                                className="p-1.5 text-neutral-400 hover:text-amber-600 dark:hover:text-amber-400 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => setTaskToDelete(task)}
-                                title="Delete task"
-                                className="p-1.5 text-neutral-400 hover:text-red-600 dark:hover:text-red-400 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
                     </tr>
                   );
                 })}
@@ -1115,6 +1126,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
           <div className="lg:hidden divide-y divide-neutral-200 dark:divide-neutral-800">
             {paginatedTasks.map((task) => {
               const cleanerNames = task.assignedCleanerIds.map(getCleanerName).join(', ');
+              const perCleanerHours = Number(getCleanerTaskHours(task).toFixed(2));
               return (
                 <div key={task.id} className="p-4 space-y-3">
                   {/* Status, Job, Time & Invoice */}
@@ -1138,7 +1150,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                           <span>{formatDate(task.date)}</span>
                           {isWeekend(task.date) && (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                              Special
+                              Weekend
                             </span>
                           )}
                           {isRecurringFrequency(task.frequency) && (
@@ -1149,7 +1161,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                           )}
                           <span>·</span>
                           <span className="font-mono-numbers">
-                            {formatTime12h(task.startTime)} - {formatTime12h(task.endTime)} ({task.fixHour}h)
+                            {formatTime12h(task.startTime)} - {formatTime12h(task.endTime)} ({task.fixHour}h · <span className="font-semibold text-amber-700 dark:text-amber-400">{perCleanerHours}h/cleaner</span>)
                           </span>
                         </div>
                       </div>
@@ -1192,8 +1204,8 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                           <span className="truncate">{task.clientName || 'Client Unspecified'}</span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {task.clientName && (
+                      {task.clientName && (
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             onClick={() => setClientFilter(clientFilter === task.clientName ? 'all' : task.clientName!)}
                             className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border flex items-center gap-0.5 ${
@@ -1206,20 +1218,8 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                             <Filter className="w-2.5 h-2.5" />
                             <span>Filter</span>
                           </button>
-                        )}
-                        <button
-                          onClick={() => handleCopyClient(task)}
-                          className="px-1.5 py-0.5 rounded text-[10px] border border-neutral-200 dark:border-neutral-600 bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 flex items-center gap-0.5"
-                          title="Copy client contact"
-                        >
-                          {copiedClientId === task.id ? (
-                            <Check className="w-2.5 h-2.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-2.5 h-2.5" />
-                          )}
-                          <span>Copy</span>
-                        </button>
-                      </div>
+                        </div>
+                      )}
                     </div>
                     {task.clientPhone && (
                       <div className="flex items-center gap-1.5">
@@ -1265,7 +1265,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                         <div className="text-right">
                           <span className="text-[11px] font-medium text-neutral-400 italic">Confidential</span>
                           <div className="text-[10px] text-neutral-400 font-mono-numbers">
-                            Duration: {task.fixHour}h
+                            Duration: {task.fixHour}h · <span className="text-amber-700 dark:text-amber-400 font-medium">{perCleanerHours}h/cleaner</span>
                           </div>
                         </div>
                       ) : (
@@ -1285,51 +1285,65 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
 
                   {/* Actions */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {(!task.confirmationStatus || task.confirmationStatus === 'not_sent') ? (
-                        <button
-                          onClick={() => onSendConfirmation(task)}
-                          className="px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs flex items-center gap-1.5 transition-all active:scale-95"
-                          title="Direct 1-Click Send Confirmation via Email First (Free). Zero popups."
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>1-Click Send</span>
-                        </button>
-                      ) : (
-                        (() => {
-                          const meta = getConfirmationStatusMeta(task.confirmationStatus);
-                          return (
-                            <span
-                              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${meta.bgClass} ${meta.textClass} ${meta.borderClass}`}
-                            >
-                              <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-                              <span>{meta.label}</span>
-                            </span>
-                          );
-                        })()
-                      )}
+                    {isCleaner ? (
+                      (() => {
+                        const meta = getConfirmationStatusMeta(task.confirmationStatus);
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${meta.bgClass} ${meta.textClass} ${meta.borderClass}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                            <span>{meta.label}</span>
+                          </span>
+                        );
+                      })()
+                    ) : (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {(!task.confirmationStatus || task.confirmationStatus === 'not_sent') ? (
+                          <button
+                            onClick={() => onSendConfirmation(task)}
+                            className="px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs flex items-center gap-1.5 transition-all active:scale-95"
+                            title="Direct 1-Click Send Confirmation via Email First (Free). Zero popups."
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>1-Click Send</span>
+                          </button>
+                        ) : (
+                          (() => {
+                            const meta = getConfirmationStatusMeta(task.confirmationStatus);
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${meta.bgClass} ${meta.textClass} ${meta.borderClass}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                                <span>{meta.label}</span>
+                              </span>
+                            );
+                          })()
+                        )}
 
-                      {task.confirmationStatus === 'sent' && (
-                        <button
-                          onClick={() => onSendConfirmation(task)}
-                          title="1-Click Re-send Confirmation Email (Free)"
-                          className="p-1 rounded-md text-neutral-400 hover:text-emerald-600 border border-neutral-200 dark:border-neutral-700"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                        </button>
-                      )}
+                        {task.confirmationStatus === 'sent' && (
+                          <button
+                            onClick={() => onSendConfirmation(task)}
+                            title="1-Click Re-send Confirmation Email (Free)"
+                            className="p-1 rounded-md text-neutral-400 hover:text-emerald-600 border border-neutral-200 dark:border-neutral-700"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </button>
+                        )}
 
-                      {(task.confirmationStatus === 'failed' || task.confirmationDeliveryStatus === 'failed') && (
-                        <button
-                          onClick={() => onRetryEmail ? onRetryEmail(task) : onSendConfirmation(task)}
-                          title="Retry confirmation email"
-                          className="px-2 py-0.5 text-[10px] font-bold rounded bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1"
-                        >
-                          <RotateCcw className="w-2.5 h-2.5" />
-                          <span>Retry</span>
-                        </button>
-                      )}
-                    </div>
+                        {(task.confirmationStatus === 'failed' || task.confirmationDeliveryStatus === 'failed') && (
+                          <button
+                            onClick={() => onRetryEmail ? onRetryEmail(task) : onSendConfirmation(task)}
+                            title="Retry confirmation email"
+                            className="px-2 py-0.5 text-[10px] font-bold rounded bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     {!isCleaner && (
                       <div className="flex items-center gap-1.5">
@@ -1441,16 +1455,16 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
       )}
 
       {/* Floating Bulk Action Bar */}
-      {selectedTaskIds.length > 0 && (
+      {selectedTaskIds.length > 0 && !isCleaner && (
         <aside
           role="region"
           aria-label="Bulk actions"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 px-4 sm:px-6 py-3 rounded-2xl shadow-2xl border border-neutral-700 dark:border-neutral-200 flex items-center gap-4 animate-in fade-in slide-in-from-bottom-4"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 px-4 sm:px-6 py-3 rounded-2xl shadow-2xl border border-neutral-700 dark:border-neutral-200 flex flex-wrap items-center justify-center gap-3 sm:gap-4 animate-in fade-in slide-in-from-bottom-4"
         >
           <span className="text-xs font-bold whitespace-nowrap">
             {selectedTaskIds.length} {selectedTaskIds.length === 1 ? 'clean' : 'cleans'} selected
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={() => {
                 const selected = tasks.filter((t) => selectedTaskIds.includes(t.id));
@@ -1463,8 +1477,17 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
               className="px-3.5 py-1.5 bg-[#FFB509] text-neutral-950 hover:bg-[#EAA300] font-extrabold text-xs rounded-xl flex items-center gap-1.5 shadow-sm transition-transform active:scale-95"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Send Confirmations (Bulk)</span>
+              <span>Send Confirmations</span>
             </button>
+            {onDeleteMultipleTasks && (
+              <button
+                onClick={() => setConfirmBulkDelete(true)}
+                className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs rounded-xl flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Selected ({selectedTaskIds.length})</span>
+              </button>
+            )}
             <button
               onClick={() => setSelectedTaskIds([])}
               className="px-2 py-1 text-xs text-neutral-400 hover:text-white dark:hover:text-neutral-900 font-semibold"
@@ -1475,8 +1498,8 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
         </aside>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {taskToDelete && (
+      {/* Single Task Delete Confirmation Modal */}
+      {taskToDelete && !isCleaner && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-neutral-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-neutral-900 rounded-2xl max-w-sm w-full p-6 border border-neutral-200 dark:border-neutral-800 shadow-xl space-y-4">
             <div className="flex items-center gap-3">
@@ -1489,7 +1512,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
               </div>
             </div>
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              Are you sure you want to delete <strong className="text-neutral-900 dark:text-white">{taskToDelete.jobType}</strong> at {taskToDelete.address} ({taskToDelete.invoiceNumber})?
+              Are you sure you want to delete <strong className="text-neutral-900 dark:text-white">{taskToDelete.jobType}</strong> at {taskToDelete.address}{taskToDelete.invoiceNumber ? ` (${taskToDelete.invoiceNumber})` : ''}?
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -1501,11 +1524,52 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
               <button
                 onClick={() => {
                   onDeleteTask(taskToDelete.id);
+                  setSelectedTaskIds((prev) => prev.filter((id) => id !== taskToDelete.id));
                   setTaskToDelete(null);
                 }}
                 className="px-4 py-1.5 text-xs font-bold rounded-xl bg-red-600 hover:bg-red-700 text-white"
               >
                 Yes, Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Selected Confirmation Modal */}
+      {confirmBulkDelete && !isCleaner && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-neutral-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-neutral-900 rounded-2xl max-w-sm w-full p-6 border border-neutral-200 dark:border-neutral-800 shadow-xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-950/60 flex items-center justify-center text-red-600 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-neutral-900 dark:text-white">
+                  Delete {selectedTaskIds.length} Selected Tasks?
+                </h3>
+                <p className="text-xs text-neutral-500">This action cannot be undone.</p>
+              </div>
+            </div>
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              Are you sure you want to permanently delete the {selectedTaskIds.length} selected cleaning task(s)?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                onClick={() => setConfirmBulkDelete(false)}
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-xl border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  onDeleteMultipleTasks?.(selectedTaskIds);
+                  setSelectedTaskIds([]);
+                  setConfirmBulkDelete(false);
+                }}
+                className="px-4 py-1.5 text-xs font-bold rounded-xl bg-red-600 hover:bg-red-700 text-white"
+              >
+                Yes, Delete Selected
               </button>
             </div>
           </div>
